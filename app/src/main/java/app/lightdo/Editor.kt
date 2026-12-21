@@ -229,7 +229,7 @@ private fun ArrangeDialog(store: Store, dismiss: () -> Unit) {
 
 // ---- drawing ----
 
-private data class Line(val color: Color, val points: List<Offset>)
+private data class DrawLine(val color: Color, val points: List<Offset>)
 
 @Composable
 private fun DrawDialog(dismiss: () -> Unit, done: (Bitmap) -> Unit) {
