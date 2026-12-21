@@ -1,11 +1,10 @@
 package app.lightdo
 
 import android.os.Bundle
-import android.graphics.Color as AndroidColor
 
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
-import androidx.activity.compose.enableEdgeToEdge
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 
 import androidx.compose.material3.MaterialTheme
@@ -20,13 +19,16 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // Edge-to-edge system bars
-        val bar = SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+        // Edge-to-edge
+        val bar = SystemBarStyle.dark(
+            android.graphics.Color.TRANSPARENT
+        )
+
         enableEdgeToEdge(bar, bar)
 
         val store = Store(applicationContext)
 
-        // Typography configuration
+        // Typography
         val defaultTypography = Typography()
 
         val appTypography = Typography(
@@ -53,7 +55,7 @@ class MainActivity : ComponentActivity() {
                 fontFamily = AppFont
             ),
 
-            // Titles: judul task dan judul notes
+            // Titles
             titleLarge = defaultTypography.titleLarge.copy(
                 fontFamily = AppFont
             ),
@@ -64,8 +66,7 @@ class MainActivity : ComponentActivity() {
                 fontFamily = AppFont
             ),
 
-            // Body: font standar
-            // Untuk deskripsi task dan isi notes
+            // Body - Default font
             bodyLarge = defaultTypography.bodyLarge.copy(
                 fontFamily = FontFamily.Default
             ),
@@ -76,7 +77,7 @@ class MainActivity : ComponentActivity() {
                 fontFamily = FontFamily.Default
             ),
 
-            // Labels dan buttons
+            // Labels
             labelLarge = defaultTypography.labelLarge.copy(
                 fontFamily = AppFont
             ),
