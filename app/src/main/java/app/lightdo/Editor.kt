@@ -381,7 +381,7 @@ private fun DrawDialog(
                                 val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                                     this.color = line.color.toArgb()
                                     style = Paint.Style.STROKE
-                                    strokeWidth = strokeWidth
+                                    this.strokeWidth = strokeWidth
                                     strokeCap = Paint.Cap.ROUND
                                     strokeJoin = Paint.Join.ROUND
                                 }
