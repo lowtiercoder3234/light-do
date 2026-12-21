@@ -65,10 +65,12 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val Blue = Color(0xFFE31B23)
-val Pink = Color(0xFFE31B23)
-val Background = Ink
-val Card = Color(0xFF131313)
+val Background = Color(0xFF0B0B0B)
+val Card = Color(0xFF161616)
+val Ink = Color(0xFFF5F5F5)
+
+val Blue = Color(0xFF3B82F6)
+val Pink = Color(0xFFEC4899)
 val Gray = Color(0xFF8E8E93)
 
 private val Red = Color(0xFFE5484D)
