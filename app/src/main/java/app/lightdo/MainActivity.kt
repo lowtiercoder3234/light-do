@@ -45,21 +45,27 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            MaterialTheme(
-                colorScheme = darkColorScheme(
-                    primary = Blue,
-                    background = Background,
-                    surface = Card,
-                    onPrimary = androidx.compose.ui.graphics.Color.White,
-                    onBackground = Ink,
-                    onSurface = Ink,
-                    surfaceContainer = Card,
-                    surfaceContainerHigh = Card
-                ),
-                typography = appTypography
-            ) {
-                LightDoApp(store)
-            }
+MaterialTheme(
+    colorScheme = darkColorScheme(
+        primary = Blue,
+        onPrimary = Color.White,
+
+        secondary = Pink,
+        onSecondary = Color.White,
+
+        background = Background,
+        onBackground = Ink,
+
+        surface = Card,
+        onSurface = Ink,
+
+        surfaceContainer = Card,
+        surfaceContainerHigh = Card
+    ),
+    typography = appTypography
+) {
+    LightDoApp(store)
+}
         }
     }
 }
