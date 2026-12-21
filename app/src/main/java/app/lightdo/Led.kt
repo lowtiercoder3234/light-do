@@ -21,7 +21,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.dp
 
-val Ink = Color(0xFFF2F2F2)
 val Line = Color(0xFF2E2E2E)
 
 fun Modifier.dotGrid(color: Color = Color(0x26FFFFFF)) = drawBehind {
