@@ -227,71 +227,185 @@ private fun ArrangeDialog(store: Store, dismiss: () -> Unit) {
     )
 }
 
+
 // ---- drawing ----
 
-private data class DrawLine(val color: Color, val points: List<Offset>)
+private data class DrawLine(
+    val color: Color,
+    val points: List<Offset>
+)
 
 @Composable
-private fun DrawDialog(dismiss: () -> Unit, done: (Bitmap) -> Unit) {
-    var lines by remember { mutableStateOf(listOf<Line>()) }
+private fun DrawDialog(
+    dismiss: () -> Unit,
+    done: (Bitmap) -> Unit
+) {
+    var lines by remember {
+        mutableStateOf<List<DrawLine>>(emptyList())
+    }
     var color by remember { mutableStateOf(Color.Black) }
-    var size by remember { mutableStateOf(IntSize.Zero) }
-    val width = with(androidx.compose.ui.platform.LocalDensity.current) { 4.dp.toPx() }
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
 
-    Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false,
-        dismissOnClickOutside = false)) {
-        Column(Modifier.padding(16.dp).clip(RoundedCornerShape(24.dp)).background(Background).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val strokeWidth = with(density) { 4.dp.toPx() }
+
+    Dialog(
+        onDismissRequest = dismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false
+        )
+    ) {
+        Column(
+            Modifier
+                .padding(16.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(Background)
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
             Canvas(
-                Modifier.fillMaxWidth().aspectRatio(0.8f).clip(RoundedCornerShape(16.dp)).background(Color.White)
-                    .onSizeChanged { size = it }
+                Modifier
+                    .fillMaxWidth()
+                    .aspectRatio(0.8f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White)
+                    .onSizeChanged { canvasSize = it }
                     .pointerInput(Unit) {
                         detectDragGestures(
-                            onDragStart = { lines = lines + Line(color, listOf(it)) },
+                            onDragStart = { position ->
+                                lines = lines + DrawLine(
+                                    color = color,
+                                    points = listOf(position)
+                                )
+                            }
                         ) { change, _ ->
                             change.consume()
-                            val last = lines.last()
-                            lines = lines.dropLast(1) + last.copy(points = last.points + change.position)
+
+                            if (lines.isNotEmpty()) {
+                                val lastLine = lines.last()
+
+                                lines = lines.dropLast(1) +
+                                    lastLine.copy(
+                                        points = lastLine.points + change.position
+                                    )
+                            }
                         }
-                    },
+                    }
             ) {
                 lines.forEach { line ->
-                    val path = Path()
-                    path.moveTo(line.points.first().x, line.points.first().y)
-                    line.points.drop(1).forEach { path.lineTo(it.x, it.y) }
-                    drawPath(path, line.color, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-                }
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                (listOf(Color.Black) + textColors.drop(1)).forEach {
-                    Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(it)
-                        .border(3.dp, if (it == color) Color.White else Color.Transparent, CircleShape)
-                        .clickable { color = it })
-                }
-                Spacer(Modifier.weight(1f))
-                IconButton(onClick = { lines = lines.dropLast(1) }) { Icon(Ion.Undo, "Undo", Modifier.size(22.dp)) }
-            }
-            Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = dismiss) { Text("Cancel") }
-                TextButton(enabled = lines.isNotEmpty() && size.width > 0, onClick = {
-                    val bitmap = Bitmap.createBitmap(size.width, size.height, Bitmap.Config.ARGB_8888)
-                    val canvas = android.graphics.Canvas(bitmap)
-                    canvas.drawColor(android.graphics.Color.WHITE)
-                    lines.forEach { line ->
-                        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                            this.color = line.color.toArgb()
-                            style = Paint.Style.STROKE
-                            strokeWidth = width
-                            strokeCap = Paint.Cap.ROUND
-                            strokeJoin = Paint.Join.ROUND
+                    if (line.points.isNotEmpty()) {
+                        val path = Path()
+
+                        path.moveTo(
+                            line.points.first().x,
+                            line.points.first().y
+                        )
+
+                        line.points.drop(1).forEach { point ->
+                            path.lineTo(point.x, point.y)
                         }
-                        val path = android.graphics.Path()
-                        path.moveTo(line.points.first().x, line.points.first().y)
-                        line.points.drop(1).forEach { path.lineTo(it.x, it.y) }
-                        canvas.drawPath(path, paint)
+
+                        drawPath(
+                            path = path,
+                            color = line.color,
+                            style = Stroke(
+                                width = strokeWidth,
+                                cap = StrokeCap.Round,
+                                join = StrokeJoin.Round
+                            )
+                        )
                     }
-                    done(bitmap)
-                }) { Text("Insert") }
+                }
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                (listOf(Color.Black) + textColors.drop(1)).forEach { selectedColor ->
+                    Box(
+                        Modifier
+                            .padding(4.dp)
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(selectedColor)
+                            .border(
+                                3.dp,
+                                if (selectedColor == color) Color.White
+                                else Color.Transparent,
+                                CircleShape
+                            )
+                            .clickable {
+                                color = selectedColor
+                            }
+                    )
+                }
+
+                Spacer(Modifier.weight(1f))
+
+                IconButton(
+                    onClick = {
+                        if (lines.isNotEmpty()) {
+                            lines = lines.dropLast(1)
+                        }
+                    }
+                ) {
+                    Icon(Ion.Undo, "Undo", Modifier.size(22.dp))
+                }
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                TextButton(onClick = dismiss) {
+                    Text("Cancel")
+                }
+
+                TextButton(
+                    enabled = lines.isNotEmpty() && canvasSize.width > 0,
+                    onClick = {
+                        val bitmap = Bitmap.createBitmap(
+                            canvasSize.width,
+                            canvasSize.height,
+                            Bitmap.Config.ARGB_8888
+                        )
+
+                        val androidCanvas =
+                            android.graphics.Canvas(bitmap)
+
+                        androidCanvas.drawColor(
+                            android.graphics.Color.WHITE
+                        )
+
+                        lines.forEach { line ->
+                            if (line.points.isNotEmpty()) {
+                                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                                    this.color = line.color.toArgb()
+                                    style = Paint.Style.STROKE
+                                    strokeWidth = strokeWidth
+                                    strokeCap = Paint.Cap.ROUND
+                                    strokeJoin = Paint.Join.ROUND
+                                }
+
+                                val path = android.graphics.Path()
+
+                                path.moveTo(
+                                    line.points.first().x,
+                                    line.points.first().y
+                                )
+
+                                line.points.drop(1).forEach { point ->
+                                    path.lineTo(point.x, point.y)
+                                }
+
+                                androidCanvas.drawPath(path, paint)
+                            }
+                        }
+
+                        done(bitmap)
+                    }
+                ) {
+                    Text("Insert")
+                }
             }
         }
     }
