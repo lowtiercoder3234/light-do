@@ -6,7 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -14,7 +14,9 @@ import androidx.compose.ui.text.font.FontWeight
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        val bar = androidx.activity.SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(bar, bar)
+        loadDotFont(applicationContext)
 
         val store = Store(applicationContext)
 
@@ -44,10 +46,15 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             MaterialTheme(
-                colorScheme = lightColorScheme(
+                colorScheme = darkColorScheme(
                     primary = Blue,
                     background = Background,
-                    surface = Card
+                    surface = Card,
+                    onPrimary = androidx.compose.ui.graphics.Color.White,
+                    onBackground = Ink,
+                    onSurface = Ink,
+                    surfaceContainer = Card,
+                    surfaceContainerHigh = Card
                 ),
                 typography = appTypography
             ) {

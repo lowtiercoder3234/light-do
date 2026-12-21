@@ -111,7 +111,7 @@ private fun activeAt(marks: List<Mark>, cursor: Int) =
     marks.filter { it.start < cursor && cursor <= it.end }.associate { it.type to it.arg }
 
 private val textColors = listOf(
-    Color.Black, Color(0xFFE5484D), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF0A7AFF), Color(0xFF8B5CF6),
+    Ink, Color(0xFFE5484D), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF0A7AFF), Color(0xFF8B5CF6),
 )
 private val highlights = listOf(
     Color.Transparent, Color(0xFFFFF3A3), Color(0xFFC8F7C5), Color(0xFFCDE7FF), Color(0xFFFFD6E7),
@@ -211,7 +211,7 @@ private fun ArrangeDialog(store: Store, dismiss: () -> Unit) {
             Column(Modifier.heightIn(max = 400.dp).verticalScroll(rememberScrollState())) {
                 order.forEachIndexed { i, tool ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { ToolIcon(tool, Color.Black) }
+                        Box(Modifier.width(32.dp), contentAlignment = Alignment.Center) { ToolIcon(tool, Ink) }
                         Text(toolNames.getValue(tool), Modifier.weight(1f).padding(start = 12.dp))
                         IconButton(onClick = { move(i, i - 1) }, enabled = i > 0) {
                             Icon(Ion.Down, "Move earlier", Modifier.size(18.dp).rotate(180f))
@@ -263,7 +263,7 @@ private fun DrawDialog(dismiss: () -> Unit, done: (Bitmap) -> Unit) {
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                textColors.forEach {
+                (listOf(Color.Black) + textColors.drop(1)).forEach {
                     Box(Modifier.padding(4.dp).size(28.dp).clip(CircleShape).background(it)
                         .border(3.dp, if (it == color) Color.White else Color.Transparent, CircleShape)
                         .clickable { color = it })
@@ -445,7 +445,7 @@ fun NoteEditor(
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             TextField(title, { title = it; save() }, Modifier.fillMaxWidth(), singleLine = true,
-                colors = plainField(), textStyle = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                colors = plainField(), textStyle = TextStyle(fontFamily = AppFont, fontSize = 24.sp, fontWeight = FontWeight.Bold),
                 placeholder = { Text("Title", fontSize = 24.sp) })
             if (tagList(tags).isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 16.dp).clickable { tagging = true },
@@ -484,7 +484,7 @@ fun NoteEditor(
                             value = body,
                             onValueChange = { edit(it) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-                            textStyle = TextStyle(fontSize = 16.sp, color = Color.Black),
+                            textStyle = TextStyle(fontFamily = AppFont, fontSize = 16.sp, color = Ink),
                             visualTransformation = MarkStyles(marks),
                         )
                     }
@@ -539,7 +539,7 @@ fun NoteEditor(
         Row(Modifier.fillMaxWidth().background(Background).horizontalScroll(rememberScrollState())) {
             tools(store.toolOrder).forEach { tool ->
                 val enabled = !checklist || tool in listOf("check", "draw", "image", "mention")
-                val tint = if (!enabled) Color(0xFFC7C7CC) else if (tool in active) Blue else Color(0xFF3A3A3C)
+                val tint = if (!enabled) Color(0xFF555555) else if (tool in active) Blue else Color(0xFFCCCCCC)
                 IconButton(onClick = { use(tool) }, enabled = enabled) { ToolIcon(tool, tint) }
             }
             IconButton(onClick = { arranging = true }) {

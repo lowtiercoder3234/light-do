@@ -8,6 +8,7 @@
 
 package app.lightdo
 
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
@@ -77,6 +78,14 @@ object Ion {
 /** Drawn with the phone's own emoji font. */
 @Composable
 fun Emoji(emoji: String, size: Dp = 24.dp) {
-    val fontSize = (size.value * 0.8f).sp
-    Text(emoji, fontSize = fontSize, lineHeight = fontSize * 1.25f)
+    val icon = when (emoji) {
+        "📋", "📁", "📂" -> LedIcon.Folder
+        "📥" -> LedIcon.Tray
+        "📝", "🗒️" -> LedIcon.Notes
+        "📅" -> LedIcon.Calendar
+        else -> null
+    }
+    if (icon != null) androidx.compose.material3.Icon(icon, null,
+        androidx.compose.ui.Modifier.size(size), tint = Ink)
+    else DotEmoji(emoji, size)
 }

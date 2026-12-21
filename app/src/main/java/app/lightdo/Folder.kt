@@ -5,6 +5,7 @@
 
 package app.lightdo
 
+import androidx.compose.foundation.border
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -45,7 +46,7 @@ private fun export(title: String, tasks: kotlin.collections.List<Task>) = Docume
 
 /** A menu row with its icon on the right, as on iOS. */
 @Composable
-fun MenuRow(text: String, icon: ImageVector, tint: Color = Color.Black, onClick: () -> Unit) =
+fun MenuRow(text: String, icon: ImageVector, tint: Color = Ink, onClick: () -> Unit) =
     DropdownMenuItem(
         text = { Text(text, color = tint) },
         trailingIcon = { Icon(icon, null, Modifier.size(20.dp), tint = tint) },
@@ -56,7 +57,7 @@ fun MenuRow(text: String, icon: ImageVector, tint: Color = Color.Black, onClick:
 @Composable
 fun GlassMenu(open: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     MaterialTheme(shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(18.dp))) {
-        DropdownMenu(open, dismiss, Modifier.width(230.dp).background(Color(0xF2F9F9FB)), content = content)
+        DropdownMenu(open, dismiss, Modifier.width(230.dp).background(Color(0xF21A1A1A)), content = content)
     }
 }
 
@@ -148,7 +149,7 @@ fun FolderOptions(store: Store, name: String, dismiss: () -> Unit, renamed: (Str
 
 @Composable
 private fun Segmented(selected: String, pick: (String) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFFE9E9EE)).padding(3.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1C)).padding(3.dp)) {
         layouts.forEach { layout ->
             val background by animateColorAsState(if (layout == selected) Card else Color.Transparent, label = "segment")
             Box(Modifier.clip(RoundedCornerShape(10.dp)).background(background).clickable { pick(layout) }
@@ -212,7 +213,7 @@ fun FolderPage(
                         MenuRow(it, if (sort == it) Ion.Check else Ion.Order) { sort = it; menu = null }
                     }
                     "layout" -> layouts.forEach {
-                        MenuRow(it, layoutIcon(it), if (store.layout == it) Blue else Color.Black) {
+                        MenuRow(it, layoutIcon(it), if (store.layout == it) Blue else Ink) {
                             store.pickLayout(it)
                             menu = null
                         }
@@ -239,16 +240,17 @@ fun FolderPage(
 
     Column(
         Modifier.fillMaxWidth()
-            .shadow(14.dp, RoundedCornerShape(24.dp), ambientColor = Pink, spotColor = Pink)
+            .border(1.dp, Color(0xFF555555), RoundedCornerShape(24.dp))
             .clip(RoundedCornerShape(24.dp))
-            .background(Brush.linearGradient(listOf(Color(0xFFFF5A52), Pink, Color(0xFFFF9558), Color(0xFF00C6C2))))
+            .background(Card).dotGrid().screws()
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val active = all.count { !it.done }
         Text(if (isFolder) "Folder Overview" else "Task Overview", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
-        Text(name, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(name.uppercase(), color = Ink, fontSize = 30.sp, fontFamily = DotFont)
         Text(if (active == 1) "1 active task remaining" else "$active active tasks remaining", color = Color.White)
+        Spark(List(14) { n -> all.count { !it.done && it.due == today + n } }, Modifier.align(Alignment.End))
     }
 
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -258,9 +260,13 @@ fun FolderPage(
 
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("All", "Active", "Scheduled", "Completed", "Flagged").forEach {
-            val background by animateColorAsState(if (filter == it) Color(0xFFDCEBFF) else Card, label = "chip")
-            Text(it, Modifier.clip(CircleShape).background(background).clickable { filter = it }
-                .padding(horizontal = 16.dp, vertical = 9.dp), color = if (filter == it) Blue else Color.Black, fontSize = 14.sp)
+            val on = filter == it
+            Row(Modifier.clip(CircleShape).background(if (on) Color(0xFF222222) else Color.Transparent)
+                .border(1.dp, if (on) Color(0xFF777777) else Line, CircleShape)
+                .clickable { filter = it }.padding(horizontal = 18.dp, vertical = 10.dp)) {
+                Text(it.uppercase(), color = if (on) Ink else Gray, fontSize = 13.sp)
+                if (on) Box(Modifier.padding(start = 4.dp).size(6.dp).background(Blue, CircleShape))
+            }
         }
     }
 
@@ -295,7 +301,7 @@ fun FolderPage(
         }
         else -> TaskGroup(store, shown, open)
     }
-    Group {
+    Column(Modifier.fillMaxWidth().dashed()) {
         Row(Modifier.fillMaxWidth().clickable(onClick = add).padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Ion.Add, null, Modifier.size(20.dp), tint = Gray)
             Text("Add task to $name", Modifier.padding(start = 14.dp), color = Gray)

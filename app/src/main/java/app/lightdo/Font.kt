@@ -1,13 +1,13 @@
 package app.lightdo
 
-import androidx.compose.ui.text.font.Font
+import android.content.Context
+import android.graphics.Typeface
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 
-val AppFont = FontFamily(
-    Font(R.font.sf_regular, FontWeight.Normal),
-    Font(R.font.sf_medium, FontWeight.Medium),
-    Font(R.font.sf_semibold, FontWeight.SemiBold),
-    Font(R.font.sf_bold, FontWeight.Bold),
-    Font(R.font.sf_bold, FontWeight.ExtraBold)
-)
+val AppFont: FontFamily = FontFamily.Monospace
+var DotFont: FontFamily = FontFamily.Monospace
+
+/** Uses assets/led_dot_matrix.ttf when present, otherwise monospace. */
+fun loadDotFont(context: Context) {
+    runCatching { DotFont = FontFamily(Typeface.createFromAsset(context.assets, "led_dot_matrix.ttf")) }
+}

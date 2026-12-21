@@ -316,7 +316,7 @@ fun GlassSheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xF5F2F2F7),
+        containerColor = Color(0xF5101010),
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
     ) {
         Column(
@@ -328,7 +328,7 @@ fun GlassSheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
 }
 
 @Composable
-fun SheetRow(text: String, color: Color = Color.Black, onClick: () -> Unit) =
+fun SheetRow(text: String, color: Color = Ink, onClick: () -> Unit) =
     Text(text, Modifier.fillMaxWidth().clickable(onClick = onClick).padding(16.dp), color = color)
 
 @Composable
@@ -337,7 +337,7 @@ private fun Choices(options: List<Pair<String, String>>, selected: String, pick:
         options.forEach { (label, key) ->
             Text(label, Modifier.clip(CircleShape).background(if (key == selected) Blue else Card)
                 .clickable { pick(key) }.padding(horizontal = 16.dp, vertical = 9.dp),
-                color = if (key == selected) Color.White else Color.Black, fontSize = 14.sp)
+                color = if (key == selected) Color.White else Ink, fontSize = 14.sp)
         }
     }
 }
@@ -350,7 +350,7 @@ fun SheetField(value: String, change: (String) -> Unit, hint: String, icon: Imag
         placeholder = { Text(hint, color = Gray) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = Gray) },
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFFE6E6EB), unfocusedContainerColor = Color(0xFFE6E6EB),
+            focusedContainerColor = Color(0xFF222222), unfocusedContainerColor = Color(0xFF222222),
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -392,7 +392,7 @@ private fun MentionRow(mention: Mention, pick: (Mention) -> Unit) {
         verticalAlignment = Alignment.CenterVertically) {
         Icon(if (mention.kind == "Note") Ion.Notes else Ion.Checklist, null, Modifier.size(18.dp), tint = Blue)
         Text(mention.name, Modifier.weight(1f).padding(start = 12.dp), maxLines = 1)
-        Text(mention.kind, Modifier.clip(CircleShape).background(Color(0x14000000)).padding(horizontal = 10.dp, vertical = 3.dp),
+        Text(mention.kind, Modifier.clip(CircleShape).background(Color(0x22FFFFFF)).padding(horizontal = 10.dp, vertical = 3.dp),
             color = Gray, fontSize = 12.sp)
     }
 }
@@ -404,7 +404,7 @@ fun MentionSuggestions(items: List<Mention>, query: String, pick: (Mention) -> U
     if (matches.isEmpty() || query.contains('\u00A0')) return
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-            .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Color(0xE6F7F7FA))
+            .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Color(0xF21A1A1A))
             .heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
     ) { matches.forEach { MentionRow(it, pick) } }
 }
@@ -427,7 +427,7 @@ fun MentionChips(items: List<Pair<Long, String>>, open: (Long) -> Unit, remove: 
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items.forEach { (id, name) ->
-            Row(Modifier.clip(CircleShape).background(Color(0x1A0A7AFF)).padding(start = 10.dp),
+            Row(Modifier.clip(CircleShape).background(Color(0x33E31B23)).padding(start = 10.dp),
                 verticalAlignment = Alignment.CenterVertically) {
                 Icon(Ion.At, null, Modifier.size(14.dp), tint = Blue)
                 Text(name, Modifier.clickable { open(id) }.padding(horizontal = 6.dp, vertical = 8.dp),
