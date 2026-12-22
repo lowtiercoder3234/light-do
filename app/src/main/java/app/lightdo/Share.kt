@@ -1,5 +1,6 @@
 package app.lightdo
 
+import android.webkit.MimeTypeMap
 import android.content.ClipData
 import android.content.ContentProvider
 import android.content.ContentValues
@@ -29,7 +30,10 @@ class ShareProvider : ContentProvider() {
     override fun getType(uri: Uri) = when (uri.lastPathSegment?.substringAfterLast('.')) {
         "pdf" -> "application/pdf"
         "png" -> "image/png"
-        else -> "text/plain"
+        "txt" -> "text/plain"
+        else -> MimeTypeMap.getSingleton()
+            .getMimeTypeFromExtension(uri.lastPathSegment?.substringAfterLast('.')?.lowercase() ?: "")
+            ?: "application/octet-stream"
     }
 
     override fun openFile(uri: Uri, mode: String): ParcelFileDescriptor =

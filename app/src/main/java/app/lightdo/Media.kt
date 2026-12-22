@@ -316,7 +316,7 @@ fun GlassSheet(dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit)
     ModalBottomSheet(
         onDismissRequest = dismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xF5101010),
+        containerColor = Raised,
         shape = RoundedCornerShape(topStart = 32.dp, topEnd = 32.dp),
     ) {
         Column(
@@ -350,7 +350,7 @@ fun SheetField(value: String, change: (String) -> Unit, hint: String, icon: Imag
         placeholder = { Text(hint, color = Gray) },
         leadingIcon = { Icon(icon, null, Modifier.size(18.dp), tint = Gray) },
         colors = TextFieldDefaults.colors(
-            focusedContainerColor = Color(0xFF222222), unfocusedContainerColor = Color(0xFF222222),
+            focusedContainerColor = Raised, unfocusedContainerColor = Raised,
             focusedIndicatorColor = Color.Transparent, unfocusedIndicatorColor = Color.Transparent,
         ),
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
@@ -404,7 +404,7 @@ fun MentionSuggestions(items: List<Mention>, query: String, pick: (Mention) -> U
     if (matches.isEmpty() || query.contains('\u00A0')) return
     Column(
         Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
-            .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Color(0xF21A1A1A))
+            .shadow(12.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(Raised)
             .heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
     ) { matches.forEach { MentionRow(it, pick) } }
 }

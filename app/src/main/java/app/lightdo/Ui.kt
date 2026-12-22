@@ -65,14 +65,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-val Background = Color(0xFF0B0B0B)
-val Card = Color(0xFF161616)
-val Ink = Color(0xFFF5F5F5)
-
-val Blue = Color(0xFF3B82F6)
-val Pink = Color(0xFFEC4899)
-val Gray = Color(0xFF8E8E93)
-
 private val Red = Color(0xFFE5484D)
 
 /** Rounded surface with a soft, optionally tinted shadow. */
@@ -98,7 +90,7 @@ fun dueLabel(day: Long): String {
 }
 
 @Composable
-fun LightDoApp(store: Store) {
+fun LightDoApp(store: Store, restored: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     var openList by rememberSaveable { mutableStateOf<String?>(null) }
     var noteId by rememberSaveable { mutableStateOf<Long?>(null) }
@@ -124,6 +116,10 @@ fun LightDoApp(store: Store) {
         return
     }
 
+    LaunchedEffect(incoming) {
+        if (incoming != null) { noteId = null; taskId = null; adding = true }
+    }
+
     fun go(next: Tab) { tab = next; openList = null; tagFilter = null }
     BackHandler(enabled = openList != null || tab != Tab.Home) {
         if (openList != null) openList = null else tab = Tab.Home
@@ -143,6 +139,13 @@ fun LightDoApp(store: Store) {
                         Title(list)
                         TaskGroup(store, store.tasks.filter { it.remind != null && !it.done }.sortedBy { it.remind }, openTask)
                     }
+                    list == "Habits" -> HabitsScreen(store)
+                    list == "Focus" -> FocusScreen(store)
+                    list == "Countdown" -> CountdownScreen(store)
+                    list == "Trash" -> TrashScreen(store)
+                    list == "Settings" -> SettingsScreen(store, restored)
+                    list != null && list.startsWith("Smart:") ->
+                        SmartPage(store, list.removePrefix("Smart:").toLong(), openTask) { openList = null }
                     list != null -> FolderPage(store, list, tagFilter, { tagFilter = it }, openTask, { adding = true }) {
                         openList = it
                     }
@@ -152,6 +155,7 @@ fun LightDoApp(store: Store) {
                         Group { Row2("All Tasks", "Everything in one place") { openList = "All Tasks" } }
                         ListGroup(store, store.allLists) { openList = it }
                         AddList(store)
+                        SmartLists(store) { openList = it }
                     }
                     page == Tab.Notes -> Notes(store, { go(Tab.Search) }) { noteId = it }
                     page == Tab.Calendar -> CalendarScreen(store, day, { day = it }, tagFilter, { tagFilter = it }, openTask)
@@ -162,13 +166,14 @@ fun LightDoApp(store: Store) {
         }
 
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.End) {
-            FloatingActionButton(
+            UndoBar(store)
+            if (openList !in listOf("Habits", "Focus", "Countdown", "Trash", "Settings")) FloatingActionButton(
                 { if (onNotes) noteId = store.newId() else adding = true },
                 modifier = Modifier.padding(end = 20.dp, bottom = 12.dp).size(64.dp),
                 containerColor = Blue, contentColor = Color.White, shape = CircleShape,
             ) { Icon(if (onNotes) Ion.Compose else Ion.Add, if (onNotes) "New note" else "Add task") }
             HorizontalDivider(color = Line)
-            Row(Modifier.fillMaxWidth().background(Color(0xFF0D0D0D)).navigationBarsPadding()) {
+            Row(Modifier.fillMaxWidth().background(Card).navigationBarsPadding()) {
                 Tab.entries.forEach {
                     val color = if (it == tab) Ink else Gray
                     Column(Modifier.weight(1f).clickable { go(it) }.padding(bottom = 8.dp),
@@ -183,20 +188,36 @@ fun LightDoApp(store: Store) {
     }
 
     if (adding) {
+        val initial = incoming ?: ""
         val start = openList?.takeIf { name -> store.allLists.any { it.second == name } } ?: "Inbox"
         val startDue = when {
             openList == "Today" -> LocalDate.now().toEpochDay()
             openList == null && tab == Tab.Calendar -> day
             else -> null
         }
-        QuickAdd(store, start, startDue, { adding = false }) { id, expand ->
+        QuickAdd(store, initial, start, startDue, { adding = false; incoming = null }) { id, expand ->
             adding = false
+            incoming = null
             if (expand) taskId = id
         }
     }
 }
 
 /** Slides and fades its content in. */
+@Composable
+private fun UndoBar(store: Store) {
+    val undo = store.undo ?: return
+    LaunchedEffect(undo) {
+        kotlinx.coroutines.delay(5000)
+        if (store.undo === undo) store.undo = null
+    }
+    Row(Modifier.padding(horizontal = 20.dp).padding(bottom = 8.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp))
+        .background(Raised).padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text("Moved to Trash", Modifier.weight(1f))
+        TextButton(onClick = { undo(); store.undo = null }) { Text("Undo") }
+    }
+}
+
 @Composable
 private fun Entrance(content: @Composable () -> Unit) {
     val state = remember { MutableTransitionState(false).apply { targetState = true } }
@@ -245,6 +266,9 @@ private fun Home(store: Store, openList: (String) -> Unit, openNotes: () -> Unit
         IconButton(onClick = search) { Icon(LedIcon.Search, "Search", Modifier.size(28.dp)) }
         IconButton(onClick = { openList("Reminders") }) { Icon(LedIcon.Bell, "Reminders", Modifier.size(28.dp)) }
     }
+    ChipRow {
+        listOf("Habits", "Focus", "Countdown", "Trash", "Settings").forEach { name -> Chip(name, false) { openList(name) } }
+    }
     val focus = store.tasks.filter { !it.done && it.list != WONT_DO }.minByOrNull { it.due ?: Long.MAX_VALUE }
     Column(
         Modifier.fillMaxWidth().clip(RoundedCornerShape(24.dp)).background(Card).dotGrid()
@@ -256,9 +280,11 @@ private fun Home(store: Store, openList: (String) -> Unit, openNotes: () -> Unit
             Box(Modifier.size(12.dp).background(Blue, CircleShape))
             Text("  TODAY'S FOCUS", fontWeight = FontWeight.Bold)
         }
-        Text(focus?.title ?: "All clear", fontSize = 34.sp, fontFamily = DotFont, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Text(focus?.title ?: "All clear", fontSize = 34.sp, lineHeight = 42.sp, fontFamily = DotFont, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        val late = focus?.due?.let { it < LocalDate.now().toEpochDay() } == true
         Text(focus?.let { it.list + (it.due?.let { d -> " • " + dueLabel(d) } ?: "") } ?: "Nothing left to do", color = Gray)
-        Text(if (focus == null) "● STATUS: CLEAR" else "● STATUS: PENDING", color = Gray, fontSize = 12.sp,
+        Text(if (focus == null) "● STATUS: CLEAR" else if (late) "● STATUS: OVERDUE" else "● STATUS: PENDING",
+            color = if (late) Pink else Gray, fontSize = 12.sp,
             modifier = Modifier.background(Line, RoundedCornerShape(6.dp)).padding(horizontal = 10.dp, vertical = 4.dp))
         // Open tasks due on each of the next 14 days.
         val from = LocalDate.now().toEpochDay()
@@ -305,10 +331,10 @@ private fun QuickCard(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)
-            Text(if (count == 1) "1 task" else "$count tasks", color = Color.White.copy(alpha = 0.9f))
+            Text(title, color = Ink, fontWeight = FontWeight.Bold, fontSize = 17.sp)
+            Text(if (count == 1) "1 task" else "$count tasks", color = Gray)
         }
-        Icon(icon, null, Modifier.size(28.dp), tint = Color.White)
+        Icon(icon, null, Modifier.size(28.dp), tint = Ink)
     }
 
 @Composable
@@ -349,6 +375,7 @@ fun TaskGroup(
     Group {
         tasks.sortedWith(compareBy<Task> { it.done }.thenByDescending { it.pinned }).forEach { task ->
             key(task.id) {
+                SwipeRow(store, task, enabled = selected == null) {
                 Row(
                     Modifier.fillMaxWidth().clickable { open(task.id) }.padding(end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -369,6 +396,7 @@ fun TaskGroup(
                             val lines = task.subtasks.split("\n")
                             Text("${lines.count { it.startsWith(CHECKED) }}/${lines.size} subtasks", color = Blue, fontSize = 12.sp)
                         }
+                        if (task.repeat.isNotEmpty()) Text("↻ " + repeatLabel(task.repeat), color = Gray, fontSize = 12.sp)
                         val tags = tagList(task.tags)
                         if (tags.isNotEmpty() || task.images.isNotEmpty()) {
                             Row(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -378,6 +406,7 @@ fun TaskGroup(
                         }
                     }
                     UrgencyBadge(task)
+                }
                 }
             }
         }
@@ -439,14 +468,14 @@ private fun Notes(store: Store, search: () -> Unit, open: (Long) -> Unit) {
         Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp))
             .background(Card).dotGrid().padding(20.dp),
     ) {
-        Text("Recent Notes • Overview", color = Color.White, fontSize = 13.sp)
+        Text("Recent Notes • Overview", color = Ink, fontSize = 13.sp)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Emoji("🗒️", 28.dp)
             Text(if (count == 1) " 1 Note Saved" else " $count Notes Saved",
-                color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+                color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
         }
         store.notes.maxOfOrNull { it.updated }?.let {
-            Text("Last updated ${noteDate(it)}", color = Color.White, fontSize = 13.sp)
+            Text("Last updated ${noteDate(it)}", color = Ink, fontSize = 13.sp)
         }
     }
     val sorted = store.notes.sortedByDescending { it.updated }
@@ -480,13 +509,24 @@ private fun CalendarScreen(
         .filter { it.due != null && it.list != WONT_DO && (tag == null || tag in tagList(it.tags)) }
         .groupBy { it.due!! }
     // Always six full weeks, so the card never changes height.
-    val first = month.atDay(1)
+    var weekly by rememberSaveable { mutableStateOf(false) }
+    val first = if (weekly) chosenDate else month.atDay(1)
     val start = first.minusDays((first.dayOfWeek.value - 1).toLong())
+    val weeks = if (weekly) 1 else 6
+    val context = LocalContext.current
+    val events = remember(start, weeks, store.showDeviceCalendar) {
+        if (store.showDeviceCalendar) deviceEvents(context, start.toEpochDay(), start.toEpochDay() + weeks * 7 - 1)
+        else emptyList()
+    }.groupBy { it.day }
 
     Row(verticalAlignment = Alignment.Top) {
         Box(Modifier.weight(1f)) { Title("Calendar") }
         if (chosenDate != today) TextButton(onClick = { select(today.toEpochDay()) }) { Text("Today") }
         TagFilter(store, tag, pickTag)
+    }
+    ChipRow {
+        Chip("Month", !weekly) { weekly = false }
+        Chip("Week", weekly) { weekly = true }
     }
     Group {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -496,7 +536,9 @@ private fun CalendarScreen(
                 listOf(Triple(Ion.Prev, "Previous month", -1L), Triple(Ion.Next, "Next month", 1L)).forEach { (icon, label, step) ->
                     Box(
                         Modifier.padding(start = 8.dp).size(34.dp).clip(CircleShape).background(Background)
-                            .clickable { show(month.plusMonths(step)) },
+                            .clickable {
+                                if (weekly) select(chosenDate.plusWeeks(step).toEpochDay()) else show(month.plusMonths(step))
+                            },
                         contentAlignment = Alignment.Center,
                     ) { Icon(icon, label, Modifier.size(16.dp), tint = Blue) }
                 }
@@ -508,7 +550,7 @@ private fun CalendarScreen(
                     }
                 }
             }
-            for (week in 0 until 6) {
+            for (week in 0 until weeks) {
                 Row {
                     for (weekday in 0 until 7) {
                         val date = start.plusDays((week * 7 + weekday).toLong())
@@ -534,7 +576,7 @@ private fun CalendarScreen(
                                         else -> Color(0xFF555555)
                                     })
                             }
-                            val hasTask = dated[epoch]?.any { !it.done } == true
+                            val hasTask = dated[epoch]?.any { !it.done } == true || epoch in events
                             Box(Modifier.size(5.dp).background(if (hasTask) Pink else Color.Transparent, CircleShape))
                         }
                     }
@@ -542,18 +584,35 @@ private fun CalendarScreen(
             }
         }
     }
-    Header(dueLabel(selected))
-    TaskGroup(store, dated[selected].orEmpty(), open)
+    if (weekly) {
+        for (n in 0..6) {
+            val day = start.toEpochDay() + n
+            if (day in dated || day in events) {
+                Header(dueLabel(day))
+                EventList(events[day].orEmpty())
+                if (day in dated) TaskGroup(store, dated.getValue(day), open)
+            }
+        }
+    } else {
+        Header(dueLabel(selected))
+        EventList(events[selected].orEmpty())
+        TaskGroup(store, dated[selected].orEmpty(), open)
+    }
 }
 
 @Composable
 private fun SearchScreen(store: Store, openTask: (Long) -> Unit, openNote: (Long) -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
     Title("Search")
+    val speak = rememberVoiceInput { query = it }
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
-        placeholder = { Text("Tasks and notes") })
+        placeholder = { Text("Tasks and notes") },
+        trailingIcon = { TextButton(onClick = speak) { Text("🎙") } })
     if (query.isNotBlank()) {
-        TaskGroup(store, store.tasks.filter { (it.title + " " + it.tags).contains(query, ignoreCase = true) }, openTask)
+        TaskGroup(store, store.tasks.filter {
+            (it.title + "\n" + it.tags + "\n" + it.desc + "\n" + withoutTimes(it.subtasks) + "\n" + it.files)
+                .contains(query, ignoreCase = true)
+        }, openTask)
         NoteGrid(store.notes.filter { (it.title + "\n" + it.body + "\n" + it.tags).contains(query, ignoreCase = true) }, openNote)
     }
 }
@@ -619,7 +678,7 @@ fun Checklist(text: String, remindable: Boolean = false, onChange: (String) -> U
 }
 
 @Composable
-private fun DueDialog(current: Long?, dismiss: () -> Unit, pick: (Long?) -> Unit) {
+fun DueDialog(current: Long?, dismiss: () -> Unit, pick: (Long?) -> Unit) {
     val state = rememberDatePickerState(initialSelectedDateMillis = current?.let { it * 86_400_000L })
     DatePickerDialog(
         onDismissRequest = dismiss,
@@ -638,7 +697,7 @@ private fun MoveSheet(store: Store, current: String, dismiss: () -> Unit, pick: 
     GlassSheet(dismiss) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("Move to", Modifier.weight(1f), fontSize = 20.sp, fontWeight = FontWeight.Bold)
-            Box(Modifier.size(32.dp).clip(CircleShape).background(Color(0xFF222222)).clickable(onClick = dismiss),
+            Box(Modifier.size(32.dp).clip(CircleShape).background(Raised).clickable(onClick = dismiss),
                 contentAlignment = Alignment.Center) { Icon(Ion.Close, "Close", Modifier.size(14.dp), tint = Gray) }
         }
         SheetField(query, { query = it }, "Search", Ion.Search)
@@ -664,12 +723,14 @@ private fun MoveSheet(store: Store, current: String, dismiss: () -> Unit, pick: 
 @Composable
 private fun QuickAdd(
     store: Store,
+    initial: String,
     startList: String,
     startDue: Long?,
     dismiss: () -> Unit,
     added: (Long, Boolean) -> Unit,
 ) {
-    var title by rememberSaveable { mutableStateOf("") }
+    var title by rememberSaveable { mutableStateOf(initial) }
+    var smart by rememberSaveable { mutableStateOf(true) }
     var list by rememberSaveable { mutableStateOf(startList) }
     var due by rememberSaveable { mutableStateOf(startDue) }
     var quadrant by rememberSaveable { mutableStateOf(0) }
@@ -679,12 +740,31 @@ private fun QuickAdd(
     var desc by rememberSaveable { mutableStateOf("") }
     val pickImage = rememberImagePicker { images = addPicture(images, it) }
     val focus = remember { FocusRequester() }
+    val speak = rememberVoiceInput { title = if (title.isBlank()) it else "$title $it" }
+    val notifications = rememberNotificationPermission()
+    val parsed = if (smart) parseQuickAdd(title, LocalDate.now()) else Parsed(title.trim())
+    val found = listOfNotNull(
+        parsed.due?.let { dueLabel(it.toEpochDay()) },
+        parsed.time?.toString(),
+        parsed.repeat.takeIf { it.isNotEmpty() }?.let { repeatLabel(it) },
+        parsed.quadrant.takeIf { it > 0 }?.let { "!$it" },
+    ) + parsed.tags.map { "#$it" }
 
     fun submit(expand: Boolean) {
-        if (title.isBlank()) return
-        val id = store.addTask(title.trim(), list, due?.let { LocalDate.ofEpochDay(it) }, quadrant)
-        store.tasks.firstOrNull { it.id == id }?.let { store.update(it.copy(images = images, desc = desc.trim())) }
-        added(id, expand)
+        if (parsed.title.isBlank()) return
+        val day = parsed.due ?: due?.let { LocalDate.ofEpochDay(it) }
+        val remind = parsed.time?.let {
+            (day ?: LocalDate.now()).atTime(it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        }
+        fun create() {
+            val id = store.addTask(parsed.title, list, day, if (parsed.quadrant > 0) parsed.quadrant else quadrant)
+            store.tasks.firstOrNull { it.id == id }?.let {
+                store.update(it.copy(images = images, desc = desc.trim(), remind = remind, repeat = parsed.repeat,
+                    tags = parsed.tags.joinToString(" ")))
+            }
+            added(id, expand)
+        }
+        if (remind != null) notifications { create() } else create()
     }
 
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = Card, dragHandle = null) {
@@ -694,6 +774,10 @@ private fun QuickAdd(
             LaunchedEffect(Unit) { focus.requestFocus() }
             TextField(desc, { desc = it }, Modifier.fillMaxWidth(), colors = plainField(), maxLines = 3,
                 placeholder = { Text("Description", color = Gray) })
+            if (found.isNotEmpty()) {
+                Text("Detected: " + found.joinToString(" · ") + "  ✕", Modifier.clickable { smart = false }
+                    .padding(start = 16.dp, bottom = 4.dp), color = Blue, fontSize = 13.sp)
+            }
             Text(list + (due?.let { " • " + dueLabel(it) } ?: "") + pictures(images).size.let { if (it > 0) " • $it image" else "" }, Modifier.padding(start = 16.dp), color = Gray, fontSize = 13.sp)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { pickDate = true }) {
@@ -701,6 +785,7 @@ private fun QuickAdd(
                 }
                 FlagButton(quadrant) { quadrant = it }
                 IconButton(onClick = { pickList = true }) { Icon(Ion.Lists, "Move", tint = Gray) }
+                TextButton(onClick = speak) { Text("🎙") }
                 Box {
                     var more by remember { mutableStateOf(false) }
                     IconButton(onClick = { more = true }) { Icon(Ion.More, "More", tint = Gray) }
@@ -762,6 +847,17 @@ private fun TaskDetail(
     BackHandler(onBack = close)
     val askReminder = rememberReminderPicker { store.update(task.copy(remind = it)) }
 
+    var pickStart by remember { mutableStateOf(false) }
+    var repeating by remember { mutableStateOf(false) }
+    fun current() = store.tasks.firstOrNull { it.id == task.id } ?: task
+    val pickFile = rememberFilePicker { stored, shown ->
+        store.update(current().copy(files = addFile(current().files, stored, shown)))
+    }
+    val record = rememberRecorder { stored, shown ->
+        store.update(current().copy(files = addFile(current().files, stored, shown)))
+    }
+    val pickPlace = rememberPlacePicker { store.update(current().copy(place = it)) }
+
     fun addSubtask() = store.update(task.copy(
         subtasks = if (task.subtasks.isEmpty()) OPEN else task.subtasks + "\n" + OPEN))
 
@@ -793,6 +889,18 @@ private fun TaskDetail(
                     Icon(Ion.Alarm, null, Modifier.size(18.dp))
                     Text("  " + (task.remind?.let { timeLabel(it) } ?: "Add reminder"))
                 }
+                Column(Modifier.padding(horizontal = 16.dp).padding(bottom = 8.dp)) {
+                    ChipRow {
+                        Chip(if (task.repeat.isEmpty()) "Repeat" else "↻ " + repeatLabel(task.repeat),
+                            task.repeat.isNotEmpty()) { repeating = true }
+                        Chip(task.start?.let { "Starts " + dueLabel(it) } ?: "Start date", task.start != null) { pickStart = true }
+                        Chip(if (task.place.isEmpty()) "Remind here" else "Location set ✕", task.place.isNotEmpty()) {
+                            if (task.place.isEmpty()) pickPlace() else store.update(task.copy(place = ""))
+                        }
+                        Chip("Attach", false) { pickFile() }
+                        Chip("Record", false) { record() }
+                    }
+                }
                 TextField(title, {
                     title = it
                     if (it.isNotBlank()) store.update(task.copy(title = it))
@@ -823,6 +931,7 @@ private fun TaskDetail(
                     store.update(task.copy(links = (linkIds(task.links) - id).joinToString(",")))
                 }
                 Pictures(task.images) { store.update(task.copy(images = it)) }
+                Attachments(task.files) { store.update(task.copy(files = it)) }
                 if (task.subtasks.isNotEmpty()) {
                     Checklist(task.subtasks, remindable = true) { store.update(task.copy(subtasks = it)) }
                 }
@@ -850,6 +959,37 @@ private fun TaskDetail(
     }
     if (pickDate) DueDialog(task.due, { pickDate = false }) { store.update(task.copy(due = it)); pickDate = false }
     if (pickList) MoveSheet(store, task.list, { pickList = false }) { store.update(task.copy(list = it)); pickList = false }
+    if (pickStart) DueDialog(task.start, { pickStart = false }) { store.update(task.copy(start = it)); pickStart = false }
+    if (repeating) {
+        val day = task.due?.let { LocalDate.ofEpochDay(it) } ?: LocalDate.now()
+        fun set(rule: String) {
+            // A repeating task needs a date to count from.
+            store.update(task.copy(repeat = rule, due = task.due ?: if (rule.isEmpty()) null else day.toEpochDay()))
+            repeating = false
+        }
+        var every by remember { mutableStateOf("1") }
+        AlertDialog(
+            onDismissRequest = { repeating = false },
+            title = { Text("Repeat") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(every, { every = it.filter(Char::isDigit).take(3) }, singleLine = true,
+                        label = { Text("Every") },
+                        keyboardOptions = KeyboardOptions(keyboardType = androidx.compose.ui.text.input.KeyboardType.Number))
+                    val n = every.toIntOrNull()?.coerceAtLeast(1) ?: 1
+                    ChipRow {
+                        listOf("d" to "Days", "w" to "Weeks", "m" to "Months", "y" to "Years").forEach { (unit, label) ->
+                            Chip(label, task.repeat.startsWith("$unit:")) { set(repeatRule(unit, n, day)) }
+                        }
+                        Chip("Weekdays", task.repeat.startsWith("wd:")) { set(repeatRule("wd", 1, day)) }
+                        Chip("No repeat", task.repeat.isEmpty()) { set("") }
+                    }
+                    Text("The next one is created when you complete this one.", color = Gray, fontSize = 13.sp)
+                }
+            },
+            confirmButton = { TextButton(onClick = { repeating = false }) { Text("Close") } },
+        )
+    }
     if (menu) {
         ModalBottomSheet(onDismissRequest = { menu = false }, containerColor = Background) {
             Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 24.dp),
@@ -870,7 +1010,7 @@ private fun TaskDetail(
                         val id = store.newId()
                         store.putNote(Note(id, task.title, listOf(task.desc, withoutTimes(task.subtasks)).filter { it.isNotBlank() }
                             .joinToString("\n"), tags = task.tags, images = task.images))
-                        store.delete(task)
+                        store.remove(task)
                         openNote(id)
                     }
                     Row2("Tags", "Label this task") { tagging = true; menu = false }
@@ -1008,7 +1148,7 @@ private fun RoundCheck(checked: Boolean, change: (Boolean) -> Unit) =
         ) { if (checked) Icon(Ion.Check, "Done", Modifier.size(16.dp), tint = Color.White) }
     }
 
-private fun withoutTimes(text: String) = text.split("\n").joinToString("\n") { it.substringBefore(AT) }
+fun withoutTimes(text: String) = text.split("\n").joinToString("\n") { it.substringBefore(AT) }
 
 private fun timeLabel(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
     .format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.ENGLISH))

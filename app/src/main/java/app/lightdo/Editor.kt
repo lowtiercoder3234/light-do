@@ -110,7 +110,7 @@ private fun remove(mark: Mark, from: Int, to: Int): List<Mark> = listOf(
 private fun activeAt(marks: List<Mark>, cursor: Int) =
     marks.filter { it.start < cursor && cursor <= it.end }.associate { it.type to it.arg }
 
-private val textColors = listOf(
+private val textColors: List<Color> get() = listOf(
     Ink, Color(0xFFE5484D), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF0A7AFF), Color(0xFF8B5CF6),
 )
 private val highlights = listOf(

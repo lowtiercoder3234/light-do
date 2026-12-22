@@ -1,6 +1,12 @@
 package app.lightdo
 
+import android.content.Intent
 import android.os.Bundle
+import android.view.WindowManager
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
@@ -10,18 +16,50 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 
+/** Text to pre-fill the new-task box with, set by the share sheet, widget or Quick Settings tile. */
+var incoming by mutableStateOf<String?>(null)
+
 class MainActivity : ComponentActivity() {
+    private fun read(intent: Intent?) {
+        when (intent?.action) {
+            ADD_ACTION -> incoming = ""
+            Intent.ACTION_SEND -> incoming = intent.getStringExtra(Intent.EXTRA_TEXT) ?: ""
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        read(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        Lock.onStart(this)
+        // With a PIN set, keep the content out of screenshots and the recent apps list.
+        if (Lock.enabled(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        // Exact-alarm access or location may have been granted while away.
+        Store.get(this).scheduleReminders()
+    }
+
+    override fun onStop() {
+        Lock.onStop()
+        super.onStop()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        val bar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
-        enableEdgeToEdge(bar, bar)
-
-        val store = Store(applicationContext)
+        Theme.load(applicationContext)
+        if (savedInstanceState == null) read(intent)
         val defaultTypography = Typography()
 
         val appTypography = Typography(
@@ -42,31 +80,30 @@ class MainActivity : ComponentActivity() {
             labelSmall = defaultTypography.labelSmall.copy(fontFamily = AppFont),
         )
 
-        val colors = darkColorScheme(
-            primary = Blue,
-            onPrimary = Color.White,
-            primaryContainer = Color(0xFF173B70),
-            onPrimaryContainer = Color(0xFFEAF2FF),
-            secondary = Pink,
-            onSecondary = Color.White,
-            secondaryContainer = Color(0xFF57203F),
-            onSecondaryContainer = Color(0xFFFFE8F3),
-            background = Background,
-            onBackground = Ink,
-            surface = Card,
-            onSurface = Ink,
-            surfaceVariant = Color(0xFF242424),
-            onSurfaceVariant = Color(0xFFD0D0D0),
-            surfaceContainer = Card,
-            surfaceContainerHigh = Color(0xFF202020),
-            surfaceContainerHighest = Color(0xFF292929),
-            outline = Color(0xFF777777),
-            outlineVariant = Color(0xFF4A4A4A),
-            error = Color(0xFFFF6B6B),
-            onError = Color(0xFF240000),
-        )
-
         setContent {
+            val bar = if (Theme.light) {
+                SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+            } else SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+            LaunchedEffect(Theme.light) { enableEdgeToEdge(bar, bar) }
+            val base = if (Theme.light) lightColorScheme() else darkColorScheme()
+            val colors = base.copy(
+                primary = Blue,
+                onPrimary = Color.White,
+                secondary = Pink,
+                background = Background,
+                onBackground = Ink,
+                surface = Card,
+                onSurface = Ink,
+                surfaceVariant = Raised,
+                onSurfaceVariant = Ink,
+                surfaceContainer = Card,
+                surfaceContainerLow = Card,
+                surfaceContainerHigh = Raised,
+                surfaceContainerHighest = Raised,
+                outlineVariant = Line,
+            )
+            // Bumped after a restore so every screen reads the new data.
+            var generation by remember { mutableStateOf(0) }
             MaterialTheme(colorScheme = colors, typography = appTypography) {
                 // Surface menetapkan warna konten default agar Text yang tidak
                 // memiliki parameter color tetap tampil terang di tema gelap.
@@ -75,7 +112,13 @@ class MainActivity : ComponentActivity() {
                     color = Background,
                     contentColor = Ink,
                 ) {
-                    LightDoApp(store)
+                    val holder = rememberSaveableStateHolder()
+                    if (Lock.locked) LockScreen()
+                    else key(generation) {
+                        holder.SaveableStateProvider("app$generation") {
+                            LightDoApp(Store.get(applicationContext)) { generation++ }
+                        }
+                    }
                 }
             }
         }

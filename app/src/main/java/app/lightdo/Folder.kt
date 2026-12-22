@@ -32,11 +32,13 @@ import androidx.compose.ui.unit.sp
 import java.time.LocalDate
 
 private val Danger = Color(0xFFE5484D)
-private val layouts = listOf("List", "Board", "Calendar")
+private val layouts = listOf("List", "Board", "Calendar", "Kanban", "Timeline")
 
 private fun layoutIcon(layout: String) = when (layout) {
     "Board" -> Ion.Grid
     "Calendar" -> Ion.Month
+    "Kanban" -> Ion.Checklist
+    "Timeline" -> Ion.Order
     else -> Ion.Lists
 }
 
@@ -57,7 +59,7 @@ fun MenuRow(text: String, icon: ImageVector, tint: Color = Ink, onClick: () -> U
 @Composable
 fun GlassMenu(open: Boolean, dismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     MaterialTheme(shapes = MaterialTheme.shapes.copy(extraSmall = RoundedCornerShape(18.dp))) {
-        DropdownMenu(open, dismiss, Modifier.width(230.dp).background(Color(0xF21A1A1A)), content = content)
+        DropdownMenu(open, dismiss, Modifier.width(230.dp).background(Raised), content = content)
     }
 }
 
@@ -149,11 +151,11 @@ fun FolderOptions(store: Store, name: String, dismiss: () -> Unit, renamed: (Str
 
 @Composable
 private fun Segmented(selected: String, pick: (String) -> Unit) {
-    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF1C1C1C)).padding(3.dp)) {
+    Row(Modifier.clip(RoundedCornerShape(12.dp)).background(Raised).padding(3.dp)) {
         layouts.forEach { layout ->
             val background by animateColorAsState(if (layout == selected) Card else Color.Transparent, label = "segment")
             Box(Modifier.clip(RoundedCornerShape(10.dp)).background(background).clickable { pick(layout) }
-                .padding(horizontal = 14.dp, vertical = 8.dp)) {
+                .padding(horizontal = 11.dp, vertical = 8.dp)) {
                 Icon(layoutIcon(layout), layout, Modifier.size(18.dp), tint = if (layout == selected) Blue else Gray)
             }
         }
@@ -247,9 +249,9 @@ fun FolderPage(
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         val active = all.count { !it.done }
-        Text(if (isFolder) "Folder Overview" else "Task Overview", color = Color.White.copy(alpha = 0.8f), fontSize = 13.sp)
+        Text(if (isFolder) "Folder Overview" else "Task Overview", color = Ink.copy(alpha = 0.8f), fontSize = 13.sp)
         Text(name.uppercase(), color = Ink, fontSize = 30.sp, fontFamily = DotFont)
-        Text(if (active == 1) "1 active task remaining" else "$active active tasks remaining", color = Color.White)
+        Text(if (active == 1) "1 active task remaining" else "$active active tasks remaining", color = Ink)
         Spark(List(14) { n -> all.count { !it.done && it.due == today + n } }, Modifier.align(Alignment.End))
     }
 
@@ -261,7 +263,7 @@ fun FolderPage(
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         listOf("All", "Active", "Scheduled", "Completed", "Flagged").forEach {
             val on = filter == it
-            Row(Modifier.clip(CircleShape).background(if (on) Color(0xFF222222) else Color.Transparent)
+            Row(Modifier.clip(CircleShape).background(if (on) Raised else Color.Transparent)
                 .border(1.dp, if (on) Color(0xFF777777) else Line, CircleShape)
                 .clickable { filter = it }.padding(horizontal = 18.dp, vertical = 10.dp)) {
                 Text(it.uppercase(), color = if (on) Ink else Gray, fontSize = 13.sp)
@@ -299,6 +301,8 @@ fun FolderPage(
                 TaskGroup(store, tasks, open)
             }
         }
+        store.layout == "Kanban" -> Kanban(store, shown, open)
+        store.layout == "Timeline" -> Timeline(shown, open)
         else -> TaskGroup(store, shown, open)
     }
     Column(Modifier.fillMaxWidth().dashed()) {

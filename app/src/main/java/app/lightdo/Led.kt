@@ -21,9 +21,7 @@ import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-val Line = Color(0xFF3A3A3A)
-
-fun Modifier.dotGrid(color: Color = Color(0x26FFFFFF)) = drawBehind {
+fun Modifier.dotGrid(color: Color = Dots) = drawBehind {
     val step = 6.dp.toPx()
     var x = step
     while (x < size.width) {
