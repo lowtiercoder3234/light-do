@@ -598,7 +598,7 @@ fun NoteEditor(
                             value = body,
                             onValueChange = { edit(it) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-                            textStyle = TextStyle(fontFamily = AppFont, fontSize = 16.sp, color = Ink),
+                            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, fontSize = 16.sp, color = Ink),
                             visualTransformation = MarkStyles(marks),
                         )
                     }
