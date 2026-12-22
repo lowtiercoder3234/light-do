@@ -660,7 +660,7 @@ fun Checklist(text: String, remindable: Boolean = false, onChange: (String) -> U
                 onValueChange = { value -> replace { set(i, prefix + value.replace("\n", " ") + suffix) } },
                 modifier = Modifier.weight(1f).focusRequester(focus),
                 singleLine = true,
-                textStyle = TextStyle(fontFamily = AppFont, fontSize = 16.sp, color = if (checked) Gray else Ink,
+               textStyle = TextStyle(fontFamily = AppFont, fontSize = 16.sp, color = if (checked) Gray else Ink,
                     textDecoration = if (checked) TextDecoration.LineThrough else null),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next),
                 keyboardActions = KeyboardActions(onNext = { insert(i + 1) }),
