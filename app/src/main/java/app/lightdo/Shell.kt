@@ -174,7 +174,6 @@ fun EmojiDialog(dismiss: () -> Unit, pick: (String) -> Unit) {
         prefs.edit().putString("recent", recent.joinToString(" ")).apply()
         pick(emoji)
     }
-    val full = { GridItemSpan(maxLineSpan) }
     Dialog(onDismissRequest = dismiss) {
         Column(Modifier.fillMaxWidth().height(460.dp).clip(RoundedCornerShape(24.dp)).background(Card)
             .border(1.dp, Line, RoundedCornerShape(24.dp))) {
@@ -188,10 +187,10 @@ fun EmojiDialog(dismiss: () -> Unit, pick: (String) -> Unit) {
             }
             HorizontalDivider(color = Line)
             LazyVerticalGrid(GridCells.Fixed(7), Modifier.fillMaxSize().padding(horizontal = 8.dp)) {
-                item(span = { full() }) { Text("RECENTLY USED", Modifier.padding(top = 12.dp, bottom = 6.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 13.sp) }
-                if (recent.isEmpty()) item(span = { full() }) { Text("No icons used yet", color = Gray) }
+                item(span = { GridItemSpan(maxLineSpan) }) { Text("RECENTLY USED", Modifier.padding(top = 12.dp, bottom = 6.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 13.sp) }
+                if (recent.isEmpty()) item(span = { GridItemSpan(maxLineSpan) }) { Text("No icons used yet", color = Gray) }
                 items(recent) { EmojiCell(it) { choose(it) } }
-                item(span = { full() }) { Text(categories[tab].second.uppercase(), Modifier.padding(top = 16.dp, bottom = 6.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 13.sp) }
+                item(span = { GridItemSpan(maxLineSpan) }) { Text(categories[tab].second.uppercase(), Modifier.padding(top = 16.dp, bottom = 6.dp), fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, fontSize = 13.sp) }
                 items(list) { EmojiCell(it) { choose(it) } }
             }
         }
