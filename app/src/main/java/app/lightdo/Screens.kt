@@ -376,8 +376,5 @@ fun SettingsScreen(store: Store, restored: () -> Unit) {
     }
     Header("Calendar")
     DeviceCalendarSetting(store)
-    Header("Security")
-    LockSettings()
-    Header("Backup")
-    BackupSettings(restored)
+    NavSettings()
 }

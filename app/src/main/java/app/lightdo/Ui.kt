@@ -24,6 +24,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -120,6 +121,10 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
         if (incoming != null) { noteId = null; taskId = null; adding = true }
     }
 
+    NavPrefs.load(LocalContext.current)
+    val drawer = rememberDrawerState(DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+    BackHandler(drawer.isOpen) { scope.launch { drawer.close() } }
     fun go(next: Tab) { tab = next; openList = null; tagFilter = null }
     BackHandler(enabled = openList != null || tab != Tab.Home) {
         if (openList != null) openList = null else tab = Tab.Home
@@ -127,6 +132,7 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
     val onNotes = tab == Tab.Notes && openList == null
     val openTask: (Long) -> Unit = { taskId = it }
 
+    ModalNavigationDrawer(drawerContent = { SideBar { openList = it; scope.launch { drawer.close() } } }, drawerState = drawer) {
     Box(Modifier.fillMaxSize().background(Background)) {
         Crossfade(targetState = tab to openList, label = "page") { (page, list) ->
             Column(
@@ -144,12 +150,13 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
                     list == "Countdown" -> CountdownScreen(store)
                     list == "Trash" -> TrashScreen(store)
                     list == "Settings" -> SettingsScreen(store, restored)
+                    list == "Profile" -> ProfileScreen(store, restored)
                     list != null && list.startsWith("Smart:") ->
                         SmartPage(store, list.removePrefix("Smart:").toLong(), openTask) { openList = null }
                     list != null -> FolderPage(store, list, tagFilter, { tagFilter = it }, openTask, { adding = true }) {
                         openList = it
                     }
-                    page == Tab.Home -> Home(store, { openList = it }, { go(Tab.Notes) }, { go(Tab.Search) })
+                    page == Tab.Home -> Home(store, { openList = it }, { go(Tab.Notes) }, { go(Tab.Search) }, { scope.launch { drawer.open() } })
                     page == Tab.Lists -> {
                         Title("Folders")
                         Group { Row2("All Tasks", "Everything in one place") { openList = "All Tasks" } }
@@ -167,24 +174,27 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
 
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.End) {
             UndoBar(store)
-            if (openList !in listOf("Habits", "Focus", "Countdown", "Trash", "Settings")) FloatingActionButton(
+            if (openList !in listOf("Habits", "Focus", "Countdown", "Trash", "Settings", "Profile")) FloatingActionButton(
                 { if (onNotes) noteId = store.newId() else adding = true },
                 modifier = Modifier.padding(end = 20.dp, bottom = 12.dp).size(64.dp),
                 containerColor = Blue, contentColor = Color.White, shape = CircleShape,
             ) { Icon(if (onNotes) Ion.Compose else Ion.Add, if (onNotes) "New note" else "Add task") }
             HorizontalDivider(color = Line)
             Row(Modifier.fillMaxWidth().background(Card).navigationBarsPadding()) {
-                Tab.entries.forEach {
-                    val color = if (it == tab) Ink else Gray
-                    Column(Modifier.weight(1f).clickable { go(it) }.padding(bottom = 8.dp),
+                NavPrefs.items.mapNotNull { id -> NavPrefs.all.find { it.id == id } }.forEach { d ->
+                    val target = Tab.entries.find { it.label == d.id }
+                    val selected = if (target != null) tab == target && openList !in listOf("Habits", "Focus", "Countdown") else openList == d.id
+                    val color = if (selected) Ink else Gray
+                    Column(Modifier.weight(1f).clickable { if (target != null) go(target) else openList = d.id }.padding(bottom = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally) {
-                        Box(Modifier.size(40.dp, 3.dp).background(if (it == tab) Blue else Color.Transparent))
-                        Icon(it.icon, null, Modifier.padding(top = 9.dp, bottom = 4.dp).size(22.dp), tint = color)
-                        Text(it.label.uppercase(), color = color, fontSize = 10.sp, maxLines = 1)
+                        Box(Modifier.size(40.dp, 3.dp).background(if (selected) Blue else Color.Transparent))
+                        Icon(d.icon, null, Modifier.padding(top = 9.dp, bottom = 4.dp).size(22.dp), tint = color)
+                        Text(d.label.uppercase(), color = color, fontSize = 10.sp, maxLines = 1)
                     }
                 }
             }
         }
+    }
     }
 
     if (adding) {
@@ -260,14 +270,12 @@ private fun Row2(title: String, subtitle: String, emoji: String? = null, onClick
     }
 
 @Composable
-private fun Home(store: Store, openList: (String) -> Unit, openNotes: () -> Unit, search: () -> Unit) {
+private fun Home(store: Store, openList: (String) -> Unit, openNotes: () -> Unit, search: () -> Unit, menu: () -> Unit) {
     Row(verticalAlignment = Alignment.Top) {
+        IconButton(onClick = menu) { Icon(LedIcon.Menu, "Menu", Modifier.size(28.dp)) }
         Box(Modifier.weight(1f)) { Title("Tasks") }
         IconButton(onClick = search) { Icon(LedIcon.Search, "Search", Modifier.size(28.dp)) }
         IconButton(onClick = { openList("Reminders") }) { Icon(LedIcon.Bell, "Reminders", Modifier.size(28.dp)) }
-    }
-    ChipRow {
-        listOf("Habits", "Focus", "Countdown", "Trash", "Settings").forEach { name -> Chip(name, false) { openList(name) } }
     }
     val focus = store.tasks.filter { !it.done && it.list != WONT_DO }.minByOrNull { it.due ?: Long.MAX_VALUE }
     Column(
@@ -443,7 +451,7 @@ private fun NoteGrid(notes: kotlin.collections.List<Note>, open: (Long) -> Unit)
                                 maxLines = if (isChecklist(note.body)) 1 else 8, overflow = TextOverflow.Ellipsis)
                         }
                     }
-                    Text(note.title.ifBlank { "Text note" }, Modifier.padding(top = 8.dp),
+                    Text(note.title.ifBlank { "Text note" }, Modifier.padding(top = 8.dp), fontFamily = DotFont,
                         fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(noteDate(note.updated), color = Gray, fontSize = 13.sp)
                 }
@@ -1120,22 +1128,6 @@ private fun NewListDialog(store: Store, dismiss: () -> Unit) {
         }
     }
     if (picking) EmojiDialog({ picking = false }) { emoji = it; picking = false }
-}
-
-/** Every emoji the phone can draw, grouped by category. */
-@Composable
-fun EmojiDialog(dismiss: () -> Unit, pick: (String) -> Unit) {
-    val latest by rememberUpdatedState(pick)
-    Dialog(onDismissRequest = dismiss) {
-        AndroidView(
-            factory = { context ->
-                EmojiPickerView(ContextThemeWrapper(context, androidx.appcompat.R.style.Theme_AppCompat_Light)).apply {
-                    setOnEmojiPickedListener { latest(it.emoji) }
-                }
-            },
-            modifier = Modifier.fillMaxWidth().height(420.dp).clip(RoundedCornerShape(24.dp)).background(Card),
-        )
-    }
 }
 
 @Composable
