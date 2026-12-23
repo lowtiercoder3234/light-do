@@ -4,7 +4,11 @@ package app.lightdo
 
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Color
+import java.time.YearMonth
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -51,38 +55,110 @@ fun HabitsScreen(store: Store) {
     val today = LocalDate.now()
     Title("Habits")
     if (store.habits.isEmpty()) Text("Build a habit: add one and tick it each day.", color = Gray)
-    store.habits.forEach { habit ->
+    store.habits.forEachIndexed { index, habit ->
         Group {
-            Column(Modifier.clickable { editing = habit }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.clickable { editing = habit }.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Emoji(habit.emoji, 26.dp)
-                    Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                        Text(habit.name, fontWeight = FontWeight.SemiBold)
-                        Text("Streak ${streak(habit.done, habit.weekdays, today)} • total ${habit.done.size}" +
-                            (habit.remind?.let { " • " + clockLabel(it) } ?: ""), color = Gray, fontSize = 13.sp)
+                    Emoji(habit.emoji, 36.dp)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(habit.name.uppercase(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                        Text("Streak ${streak(habit.done, habit.weekdays, today)} • total ${habit.done.size}", color = Gray, fontSize = 14.sp)
                     }
+                    habit.remind?.let { Text(clockLabel(it), color = Gray, fontSize = 12.sp) }
                 }
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     (6L downTo 0L).forEach { back ->
                         val date = today.minusDays(back)
                         val day = date.toEpochDay()
                         val on = day in habit.done
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val scheduled = date.dayOfWeek.value in habit.weekdays
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(dayLetters[date.dayOfWeek.value - 1], color = Gray, fontSize = 11.sp)
                             Box(
-                                Modifier.size(36.dp).clip(CircleShape)
-                                    .background(if (on) Blue else if (date.dayOfWeek.value in habit.weekdays) Raised else Card)
+                                Modifier.size(38.dp).clip(CircleShape).background(if (on) Raised else Color.Transparent)
+                                    .border(1.dp, if (on) Color.Transparent else if (scheduled) Color(0xFF555555) else Line, CircleShape)
                                     .clickable { store.putHabit(habit.copy(done = if (on) habit.done - day else habit.done + day)) },
                                 contentAlignment = Alignment.Center,
-                            ) { Text("${date.dayOfMonth}", fontSize = 13.sp, color = if (on) androidx.compose.ui.graphics.Color.White else Ink) }
+                            ) {
+                                Text("${date.dayOfMonth}", fontSize = 13.sp, color = if (scheduled || on) Ink else Gray)
+                                if (on) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(Blue, CircleShape))
+                            }
                         }
                     }
                 }
             }
         }
+        if (index == 0) HabitStats(store, today)
     }
+    if (store.habits.isNotEmpty()) HabitMatrix(store, today)
     NewButton("New habit") { editing = Habit(store.newId(), "") }
     editing?.let { HabitDialog(store, it) { editing = null } }
+}
+
+private fun longestRun(done: Set<Long>): Int {
+    var best = 0
+    for (day in done) if (day - 1 !in done) {
+        var n = 0
+        while (day + n in done) n++
+        best = maxOf(best, n)
+    }
+    return best
+}
+
+@Composable
+private fun HabitStats(store: Store, today: LocalDate) {
+    var hit = 0
+    var total = 0
+    store.habits.forEach { habit ->
+        for (back in 0L..6L) {
+            val date = today.minusDays(back)
+            if (date.dayOfWeek.value in habit.weekdays) { total++; if (date.toEpochDay() in habit.done) hit++ }
+        }
+    }
+    val rate = if (total == 0) 0 else hit * 100 / total
+    Group {
+        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("COMPLETION RATE", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    DotRing(rate, 56.dp)
+                    Column(Modifier.padding(start = 12.dp)) {
+                        Text("$rate%", fontWeight = FontWeight.Bold, fontSize = 22.sp)
+                        Text("Last 7 days: $hit/$total", color = Gray, fontSize = 12.sp)
+                    }
+                }
+            }
+            Box(Modifier.padding(horizontal = 14.dp).width(1.dp).height(64.dp).background(Line))
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("STREAK SUMMARY", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Text("LONGEST: ${store.habits.maxOfOrNull { longestRun(it.done) } ?: 0} DAYS", color = Gray, fontSize = 12.sp)
+                Text("TOTAL CHECKS: ${store.habits.sumOf { it.done.size }}", color = Gray, fontSize = 12.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun HabitMatrix(store: Store, today: LocalDate) {
+    val month = YearMonth.from(today)
+    val any = store.habits.flatMap { it.done }.toSet()
+    val tracked = (1..today.dayOfMonth).count { month.atDay(it).toEpochDay() in any }
+    Group {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("MONTHLY STREAK MATRIX", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            for (row in 0..1) Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                for (col in 0 until 16) {
+                    val n = row * 16 + col + 1
+                    if (n > month.lengthOfMonth()) { Spacer(Modifier.weight(1f)); continue }
+                    val date = month.atDay(n)
+                    Box(Modifier.weight(1f).aspectRatio(1f).clip(RoundedCornerShape(3.dp))
+                        .background(when { date.toEpochDay() in any -> Ink; date <= today -> Color(0xFF333333); else -> Color.Transparent })
+                        .border(1.dp, Line, RoundedCornerShape(3.dp)))
+                }
+            }
+            Text("${month.month.name} ${month.year} • $tracked DAYS TRACKED", color = Gray, fontSize = 12.sp)
+        }
+    }
 }
 
 @Composable
@@ -96,7 +172,14 @@ private fun HabitDialog(store: Store, habit: Habit, dismiss: () -> Unit) {
     val askNotifications = rememberNotificationPermission()
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Habit") },
+        containerColor = Card,
+        shape = RoundedCornerShape(28.dp),
+        title = {
+            Column {
+                Text("HABIT", fontFamily = DotFont, fontSize = 30.sp)
+                Text(if (store.habits.any { it.id == habit.id }) "EDIT HABIT" else "NEW HABIT", color = Gray, fontSize = 12.sp)
+            }
+        },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {

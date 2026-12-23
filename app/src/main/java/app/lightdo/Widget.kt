@@ -36,6 +36,8 @@ class TodayWidget : AppWidgetProvider() {
 
 object Widgets {
     fun refresh(context: Context) {
+        HabitWidget.refresh(context)
+        CalendarWidget.refresh(context)
         val manager = AppWidgetManager.getInstance(context) ?: return
         val ids = manager.getAppWidgetIds(ComponentName(context, TodayWidget::class.java))
         if (ids.isEmpty()) return

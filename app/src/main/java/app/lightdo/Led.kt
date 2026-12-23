@@ -3,6 +3,8 @@ package app.lightdo
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.compose.foundation.Canvas
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -130,4 +132,17 @@ fun Modifier.screws() = drawWithContent {
         Offset(d, size.height - d),
         Offset(size.width - d, size.height - d),
     ).forEach { drawCircle(Color(0xFF777777), 2.5.dp.toPx(), it) }
+}
+
+/** Ring of 24 LEDs, lit clockwise from the top up to the given percentage. */
+@Composable
+fun DotRing(percent: Int, diameter: Dp) = Canvas(Modifier.size(diameter)) {
+    val count = 24
+    val lit = percent * count / 100
+    val radius = this.size.minDimension / 2 - 3.dp.toPx()
+    repeat(count) { i ->
+        val angle = -Math.PI / 2 + 2 * Math.PI * i / count
+        drawCircle(if (i < lit) Ink else Color(0xFF444444), 2.dp.toPx(),
+            Offset(center.x + (radius * cos(angle)).toFloat(), center.y + (radius * sin(angle)).toFloat()))
+    }
 }
