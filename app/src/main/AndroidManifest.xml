@@ -30,15 +30,6 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
-        <activity
-            android:name=".CrashViewer"
-            android:exported="true"
-            android:label="Light Do Log">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
         <activity android:name=".CalendarSettings" android:exported="false" />
         <receiver android:name=".CalendarWidget" android:label="Calendar" android:exported="true">
             <intent-filter>
