@@ -261,7 +261,6 @@ class Store private constructor(private val context: Context) {
         tasks.map { it.list }.distinct().forEach {
             if (it != "Inbox" && it != WONT_DO && it !in customLists) customLists.add(it)
         }
-        scheduleReminders()
     }
 
     private fun array(key: String) = JSONArray(prefs.getString(key, "[]"))
@@ -543,6 +542,11 @@ class Store private constructor(private val context: Context) {
 
     private fun JSONArray.forEachObject(block: (JSONObject) -> Unit) {
         for (i in 0 until length()) block(getJSONObject(i))
+    }
+
+    // Must stay below every property it reads (pomoEnd etc.), or they are still null here.
+    init {
+        scheduleReminders()
     }
 }
 
