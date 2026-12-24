@@ -5,6 +5,7 @@
 
 package app.lightdo
 
+import androidx.compose.foundation.horizontalScroll
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -746,6 +747,10 @@ private fun QuickAdd(
     var pickList by remember { mutableStateOf(false) }
     var images by rememberSaveable { mutableStateOf("") }
     var desc by rememberSaveable { mutableStateOf("") }
+    var tagName by rememberSaveable { mutableStateOf("") }
+    var tagging by remember { mutableStateOf(false) }
+    var remindAt by rememberSaveable { mutableStateOf<Long?>(null) }
+    val askReminder = rememberReminderPicker { remindAt = it }
     val pickImage = rememberImagePicker { images = addPicture(images, it) }
     val focus = remember { FocusRequester() }
     val speak = rememberVoiceInput { title = if (title.isBlank()) it else "$title $it" }
@@ -763,58 +768,81 @@ private fun QuickAdd(
         val day = parsed.due ?: due?.let { LocalDate.ofEpochDay(it) }
         val remind = parsed.time?.let {
             (day ?: LocalDate.now()).atTime(it).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-        }
+        } ?: remindAt
         fun create() {
             val id = store.addTask(parsed.title, list, day, if (parsed.quadrant > 0) parsed.quadrant else quadrant)
             store.tasks.firstOrNull { it.id == id }?.let {
                 store.update(it.copy(images = images, desc = desc.trim(), remind = remind, repeat = parsed.repeat,
-                    tags = parsed.tags.joinToString(" ")))
+                    tags = (parsed.tags + listOfNotNull(tagName.ifBlank { null })).joinToString(" ")))
             }
             added(id, expand)
         }
         if (remind != null) notifications { create() } else create()
     }
 
+    @Composable
+    fun OutlinePill(click: () -> Unit, content: @Composable RowScope.() -> Unit) = Row(
+        Modifier.clip(CircleShape).border(1.dp, Color(0xFF555555), CircleShape).clickable(onClick = click)
+            .padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, content = content)
+
     ModalBottomSheet(onDismissRequest = dismiss, containerColor = Card, dragHandle = null) {
-        Column(Modifier.padding(12.dp).imePadding()) {
-            TextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus), colors = plainField(),
-                placeholder = { Text("What would you like to do?") })
+        Column(Modifier.padding(16.dp).imePadding(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f)) {
+                    Text("What would you like to do?", Modifier.padding(start = 16.dp), color = Gray, fontSize = 13.sp)
+                    TextField(title, { title = it }, Modifier.fillMaxWidth().focusRequester(focus), colors = plainField(),
+                        textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = DotFont, fontSize = 22.sp))
+                }
+                Box(Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Raised)
+                    .clickable(enabled = title.isNotBlank()) { submit(true) }, Alignment.Center) {
+                    Icon(LedIcon.Expand, "Full screen", Modifier.size(24.dp), tint = Ink)
+                }
+            }
             LaunchedEffect(Unit) { focus.requestFocus() }
-            TextField(desc, { desc = it }, Modifier.fillMaxWidth(), colors = plainField(), maxLines = 3,
-                placeholder = { Text("Description", color = Gray) })
+            Column {
+                Text("Description", Modifier.padding(start = 16.dp), color = Gray, fontSize = 13.sp)
+                TextField(desc, { desc = it }, Modifier.fillMaxWidth(), colors = plainField(), maxLines = 3)
+            }
             if (found.isNotEmpty()) {
                 Text("Detected: " + found.joinToString(" · ") + "  ✕", Modifier.clickable { smart = false }
-                    .padding(start = 16.dp, bottom = 4.dp), color = Blue, fontSize = 13.sp)
+                    .padding(start = 16.dp), color = Blue, fontSize = 13.sp)
             }
-            Text(list + (due?.let { " • " + dueLabel(it) } ?: "") + pictures(images).size.let { if (it > 0) " • $it image" else "" }, Modifier.padding(start = 16.dp), color = Gray, fontSize = 13.sp)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { pickDate = true }) {
-                    Icon(Ion.Calendar, "Date", tint = if (due != null) Blue else Gray)
+            Row(Modifier.clickable { pickList = true }.padding(start = 16.dp, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(list + pictures(images).size.let { if (it > 0) " • $it image" else "" }, color = Gray)
+                Icon(Ion.Down, null, tint = Gray)
+            }
+            Box(Modifier.padding(start = 4.dp)) {
+                OutlinePill({ tagging = true }) {
+                    Icon(Ion.Tag, null, Modifier.size(18.dp), tint = Ink)
+                    Text("  Tag: " + (tagName.ifBlank { parsed.tags.firstOrNull() } ?: "none"), fontSize = 14.sp)
                 }
-                FlagButton(quadrant) { quadrant = it }
-                IconButton(onClick = { pickList = true }) { Icon(Ion.Lists, "Move", tint = Gray) }
-                TextButton(onClick = speak) { Text("🎙") }
-                Box {
-                    var more by remember { mutableStateOf(false) }
-                    IconButton(onClick = { more = true }) { Icon(Ion.More, "More", tint = Gray) }
-                    DropdownMenu(more, { more = false }) {
-                        DropdownMenuItem(text = { Text("Image") }, leadingIcon = { Icon(Ion.Picture, null, Modifier.size(20.dp)) },
-                            onClick = { more = false; pickImage() })
-                        DropdownMenuItem(text = { Text("Full screen") }, enabled = title.isNotBlank(),
-                            leadingIcon = { Icon(Ion.Expand, null, Modifier.size(20.dp)) },
-                            onClick = { more = false; submit(true) })
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    OutlinePill({ pickDate = true }) {
+                        Icon(LedIcon.Calendar, null, Modifier.size(20.dp), tint = Ink)
+                        Text("  " + (due?.let { dueLabel(it) } ?: "Date"), fontSize = 14.sp, maxLines = 1)
+                    }
+                    FlagButton(quadrant) { quadrant = it }
+                    IconButton(onClick = { pickList = true }) { Icon(LedIcon.Lists, "Move", Modifier.size(24.dp), tint = Gray) }
+                    IconButton(onClick = speak) { Icon(LedIcon.Mic, "Voice", Modifier.size(24.dp), tint = Gray) }
+                    OutlinePill({ askReminder(remindAt) }) {
+                        Icon(LedIcon.Bell, null, Modifier.size(20.dp), tint = Ink)
+                        Text("  " + (remindAt?.let { timeLabel(it) } ?: "Remind"), fontSize = 14.sp, maxLines = 1)
                     }
                 }
-                Spacer(Modifier.weight(1f))
-                Box(
-                    Modifier.size(width = 72.dp, height = 40.dp).clip(CircleShape)
-                        .background(Blue)
-                        .clickable { submit(false) },
-                    contentAlignment = Alignment.Center,
-                ) { Icon(Ion.Send, "Add task", tint = Color.White) }
+                Box(Modifier.padding(start = 8.dp).size(52.dp).clip(CircleShape).background(Blue).clickable { submit(false) },
+                    contentAlignment = Alignment.Center) { Icon(Ion.Add, "Add task", tint = Color.White) }
             }
         }
     }
+    if (tagging) AlertDialog(
+        onDismissRequest = { tagging = false },
+        confirmButton = { TextButton(onClick = { tagging = false }) { Text("OK") } },
+        title = { Text("Tag") },
+        text = { OutlinedTextField(tagName, { tagName = it.filter { c -> !c.isWhitespace() } }, singleLine = true, label = { Text("Tag name") }) },
+    )
     if (pickDate) DueDialog(due, { pickDate = false }) { due = it; pickDate = false }
     if (pickList) MoveSheet(store, list, { pickList = false }) { list = it; pickList = false }
 }
@@ -1040,10 +1068,10 @@ private val quadrants = listOf(
 private fun FlagButton(quadrant: Int, pick: (Int) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Ion.Flag, "Flag", tint = quadrants[quadrant].second) }
+        IconButton(onClick = { open = true }) { Icon(LedIcon.Flag, "Flag", Modifier.size(24.dp), tint = quadrants[quadrant].second) }
         DropdownMenu(open, { open = false }) {
             quadrants.forEachIndexed { i, (label, color) ->
-                DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(Ion.Flag, null, tint = color) },
+                DropdownMenuItem(text = { Text(label) }, leadingIcon = { Icon(LedIcon.Flag, null, Modifier.size(20.dp), tint = color) },
                     onClick = { pick(i); open = false })
             }
         }
