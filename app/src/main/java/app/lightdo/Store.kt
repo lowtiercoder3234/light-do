@@ -1,6 +1,7 @@
 package app.lightdo
 
 import android.Manifest
+import android.widget.RemoteViews
 import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
@@ -78,6 +79,11 @@ data class Habit(
     val done: Set<Long> = emptySet(),
     /** Reminder as minutes after midnight. */
     val remind: Int? = null,
+    /** Wanted check-ins per week, sessions per day, 0-2 low to high, index into the colour list. */
+    val target: Int = 7,
+    val goal: Int = 1,
+    val priority: Int = 1,
+    val color: Int = 0,
 )
 
 data class Countdown(val id: Long, val title: String, val day: Long, val yearly: Boolean = false)
@@ -245,7 +251,8 @@ class Store private constructor(private val context: Context) {
         array("habits").forEachObject {
             habits.add(Habit(it.getLong("id"), it.getString("name"), it.optString("emoji", "✅"),
                 numbers(it.optString("weekdays")).map { n -> n.toInt() }.toSet(), numbers(it.optString("done")).toSet(),
-                if (it.has("remind")) it.getInt("remind") else null))
+                if (it.has("remind")) it.getInt("remind") else null,
+                it.optInt("target", 7), it.optInt("goal", 1), it.optInt("priority", 1), it.optInt("color", 0)))
         }
         array("countdowns").forEachObject {
             countdowns.add(Countdown(it.getLong("id"), it.getString("title"), it.getLong("day"), it.optBoolean("yearly")))
@@ -494,6 +501,7 @@ class Store private constructor(private val context: Context) {
             .putString("habits", json(habits) {
                 JSONObject().put("id", it.id).put("name", it.name).put("emoji", it.emoji)
                     .put("weekdays", it.weekdays.joinToString(",")).put("done", it.done.joinToString(",")).put("remind", it.remind)
+                    .put("target", it.target).put("goal", it.goal).put("priority", it.priority).put("color", it.color)
             })
             .putString("countdowns", json(countdowns) {
                 JSONObject().put("id", it.id).put("title", it.title).put("day", it.day).put("yearly", it.yearly)
@@ -591,6 +599,15 @@ object Reminders {
         }
     }
 
+    /** One-shot alarm [minutes] from now, e.g. the snooze button on a habit reminder. */
+    fun snooze(context: Context, key: String, text: String, minutes: Int) {
+        val manager = context.getSystemService(AlarmManager::class.java)
+        val at = System.currentTimeMillis() + minutes * 60_000L
+        val intent = pending(context, key, text)
+        if (Build.VERSION.SDK_INT < 31 || manager.canScheduleExactAlarms()) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+        else manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, intent)
+    }
+
     fun notify(context: Context, key: String, text: String) {
         if (Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -606,7 +623,25 @@ object Reminders {
             .setContentText(text)
             .setContentIntent(open)
             .setAutoCancel(true)
-        if (key.startsWith("t:") || key.startsWith("s:")) {
+        if (key.startsWith("h:")) {
+            val habit = Store.get(context).habits.firstOrNull { it.id == key.split(":")[1].toLongOrNull() }
+            val streak = habit?.let { streak(it.done, it.weekdays, LocalDate.now()) } ?: 0
+            fun action(minutes: Int) = PendingIntent.getBroadcast(context, 0,
+                Intent(context, ReminderReceiver::class.java).setAction("app.lightdo.ACT")
+                    .setData(Uri.parse("lightdo://act/$key/$minutes")).putExtra("key", key).putExtra("minutes", minutes),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val view = RemoteViews(context.packageName, R.layout.notif_habit).apply {
+                setTextViewText(R.id.notif_title, "Reminder: Habit Time")
+                setTextViewText(R.id.notif_habit, text)
+                setTextViewText(R.id.notif_body, "Don't miss your streak! Ready for today's session?")
+                setTextViewText(R.id.notif_chip, "●  Streak: $streak days • Target: ${habit?.target ?: 7}x/week")
+                setOnClickPendingIntent(R.id.notif_done, action(0))
+                setOnClickPendingIntent(R.id.notif_snooze, action(15))
+            }
+            builder.setContentTitle("Reminder: Habit Time").setContentText(text)
+                .setStyle(Notification.DecoratedCustomViewStyle())
+                .setCustomContentView(view).setCustomBigContentView(view)
+        } else if (key.startsWith("t:") || key.startsWith("s:")) {
             listOf("Done" to 0, "10 min" to 10, "1 hour" to 60).forEach { (label, minutes) ->
                 val intent = Intent(context, ReminderReceiver::class.java)
                     .setAction("app.lightdo.ACT")
@@ -686,6 +721,12 @@ class ReminderReceiver : BroadcastReceiver() {
         context.getSystemService(NotificationManager::class.java).cancel(key.hashCode())
         val parts = key.split(":")
         val store = Store.get(context)
+        if (parts[0] == "h") {
+            val habit = store.habits.firstOrNull { it.id == parts.getOrNull(1)?.toLongOrNull() } ?: return
+            if (minutes == 0) store.putHabit(habit.copy(done = habit.done + LocalDate.now().toEpochDay()))
+            else Reminders.snooze(context, "h:${habit.id}:s", "${habit.emoji} ${habit.name}", minutes)
+            return
+        }
         val task = store.tasks.firstOrNull { it.id == parts.getOrNull(1)?.toLongOrNull() } ?: return
         val later = System.currentTimeMillis() + minutes * 60_000L
         if (parts[0] == "t") {
