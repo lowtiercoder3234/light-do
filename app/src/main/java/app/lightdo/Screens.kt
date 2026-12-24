@@ -2,6 +2,20 @@
 
 package app.lightdo
 
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.window.Dialog
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.border
@@ -81,7 +95,7 @@ fun HabitsScreen(store: Store) {
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text("${date.dayOfMonth}", fontSize = 13.sp, color = if (scheduled || on) Ink else Gray)
-                                if (on) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(Blue, CircleShape))
+                                if (on) Box(Modifier.align(Alignment.TopEnd).size(8.dp).background(habitColors[habit.color.coerceIn(0, 4)].second, CircleShape))
                             }
                         }
                     }
@@ -161,6 +175,23 @@ private fun HabitMatrix(store: Store, today: LocalDate) {
     }
 }
 
+private val habitColors = listOf(
+    "Red" to Color(0xFFFF3B30), "White" to Color(0xFFEDEDED), "Green" to Color(0xFF34C759),
+    "Blue" to Color(0xFF3B82F6), "Yellow" to Color(0xFFFFCC00),
+)
+private val priorityNames = listOf("Low", "Medium", "High")
+private val priorityDots = listOf(Color(0xFF8E8E93), Color(0xFFFFCC00), Color(0xFFFF3B30))
+
+@Composable
+private fun Pill(label: String, dot: Color, selected: Boolean = false, click: () -> Unit = {}) {
+    Row(Modifier.clip(CircleShape).background(Color(0xFF2A2A2A))
+        .border(1.5.dp, if (selected) Ink else Color.Transparent, CircleShape)
+        .clickable(onClick = click).padding(horizontal = 14.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(10.dp).background(dot, CircleShape))
+        Text(label, Modifier.padding(start = 8.dp), fontSize = 14.sp, maxLines = 1)
+    }
+}
+
 @Composable
 private fun HabitDialog(store: Store, habit: Habit, dismiss: () -> Unit) {
     val context = LocalContext.current
@@ -168,57 +199,96 @@ private fun HabitDialog(store: Store, habit: Habit, dismiss: () -> Unit) {
     var emoji by remember { mutableStateOf(habit.emoji) }
     var weekdays by remember { mutableStateOf(habit.weekdays) }
     var remind by remember { mutableStateOf(habit.remind) }
+    var target by remember { mutableStateOf(habit.target) }
+    var goal by remember { mutableStateOf(habit.goal) }
+    var priority by remember { mutableStateOf(habit.priority.coerceIn(0, 2)) }
+    var color by remember { mutableStateOf(habit.color.coerceIn(0, 4)) }
     var picking by remember { mutableStateOf(false) }
     val askNotifications = rememberNotificationPermission()
-    AlertDialog(
-        onDismissRequest = dismiss,
-        containerColor = Card,
-        shape = RoundedCornerShape(28.dp),
-        title = {
-            Column {
-                Text("HABIT", fontFamily = DotFont, fontSize = 30.sp)
-                Text(if (store.habits.any { it.id == habit.id }) "EDIT HABIT" else "NEW HABIT", color = Gray, fontSize = 12.sp)
+    val exists = store.habits.any { it.id == habit.id }
+    val tint = habitColors[color].second
+    val onTint = if (color == 1 || color == 4) Color.Black else Color.White
+    Dialog(onDismissRequest = dismiss) {
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(28.dp)).background(Color(0xFF1E1E1E)).padding(24.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("HABIT", fontFamily = DotFont, fontSize = 34.sp)
+                Icon(Ion.Compose, null, tint = Gray)
             }
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.clickable { picking = true }.padding(8.dp)) { Emoji(emoji, 30.dp) }
-                    OutlinedTextField(name, { name = it }, singleLine = true, placeholder = { Text("Name") })
-                }
-                ChipRow {
-                    listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEachIndexed { i, label ->
-                        Chip(label, i + 1 in weekdays) {
-                            weekdays = if (i + 1 in weekdays) weekdays - (i + 1) else weekdays + (i + 1)
-                        }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(if (exists) "EDIT HABIT" else "NEW HABIT", color = Gray, fontSize = 12.sp)
+                Text("// DETAILS", color = Gray, fontSize = 12.sp)
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.clickable { picking = true }.padding(8.dp)) { Emoji(emoji, 44.dp) }
+                OutlinedTextField(name, { name = it }, Modifier.weight(1f).padding(start = 8.dp), singleLine = true,
+                    placeholder = { Text("Name") }, shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(focusedBorderColor = Ink, unfocusedBorderColor = Line))
+            }
+            Text("REPEAT DAYS", color = Gray, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                dayLetters.forEachIndexed { i, letter ->
+                    val on = i + 1 in weekdays
+                    Box(Modifier.size(38.dp).then(if (on) Modifier.shadow(8.dp, CircleShape, ambientColor = tint, spotColor = tint) else Modifier)
+                        .clip(CircleShape).background(if (on) tint else Color.Transparent)
+                        .border(1.dp, if (on) tint else Line, CircleShape)
+                        .clickable { weekdays = if (on) weekdays - (i + 1) else weekdays + (i + 1) }, Alignment.Center) {
+                        Text(letter, fontWeight = FontWeight.Bold, color = if (on) onTint else Gray)
                     }
                 }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = {
-                        askNotifications {
-                            android.app.TimePickerDialog(context, { _, h, m -> remind = h * 60 + m },
-                                (remind ?: 420) / 60, (remind ?: 420) % 60, true).show()
-                        }
-                    }) { Text(remind?.let { "Remind at " + clockLabel(it) } ?: "Add reminder") }
-                    if (remind != null) TextButton(onClick = { remind = null }) { Text("Clear") }
+            }
+            Text(if (weekdays.size == 7) "Daily • 7 days selected" else "${weekdays.size} days selected", color = Gray, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text("REMINDER", color = Gray, fontSize = 13.sp)
+                Switch(remind != null, { on -> if (on) askNotifications { remind = remind ?: 420 } else remind = null },
+                    colors = SwitchDefaults.colors(checkedTrackColor = tint, checkedThumbColor = Color.White))
+            }
+            if (remind != null) Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                Box(Modifier.clip(CircleShape).border(1.dp, Gray, CircleShape).clickable {
+                    android.app.TimePickerDialog(context, { _, h, m -> remind = h * 60 + m }, remind!! / 60, remind!! % 60, true).show()
+                }.padding(horizontal = 18.dp, vertical = 10.dp)) { Text(clockLabel(remind!!)) }
+                Text(if (weekdays.size == 7) "Daily" else "Selected days", color = Gray)
+            }
+            Text("GOAL / TARGET", color = Gray, fontSize = 13.sp)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("TARGET: ${target}x / week")
+                    Text("DAILY GOAL: $goal session${if (goal > 1) "s" else ""}", Modifier.clickable { goal = goal % 5 + 1 })
                 }
-                if (store.habits.any { it.id == habit.id }) {
-                    TextButton(onClick = { store.deleteHabit(habit.id); dismiss() }) { Text("Delete habit", color = DangerRed) }
+                Row(Modifier.clip(RoundedCornerShape(12.dp)).border(1.dp, Line, RoundedCornerShape(12.dp))) {
+                    Text("−", Modifier.clickable { target = maxOf(1, target - 1) }.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 20.sp)
+                    Text("+", Modifier.clickable { target = minOf(7, target + 1) }.padding(horizontal = 18.dp, vertical = 10.dp), fontSize = 20.sp)
                 }
             }
-        },
-        confirmButton = {
-            TextButton(enabled = name.isNotBlank() && weekdays.isNotEmpty(), onClick = {
-                store.putHabit(habit.copy(name = name.trim(), emoji = emoji, weekdays = weekdays, remind = remind))
-                dismiss()
-            }) { Text("Save") }
-        },
-        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
-    )
-    if (picking) EmojiDialog({ picking = false }) { emoji = it; picking = false }
+            Text("STREAK & PRIORITY", color = Gray, fontSize = 13.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill("Priority: ${priorityNames[priority]}", priorityDots[priority]) { priority = (priority + 1) % 3 }
+                Pill("Streak: ${streak(habit.done, weekdays, LocalDate.now())} days", Color(0xFFFF9500))
+            }
+            Text("COLOR / ICON", color = Gray, fontSize = 13.sp)
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                habitColors.forEachIndexed { i, (label, c) -> Pill(label, c, i == color) { color = i } }
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (exists) Text("DELETE HABIT", Modifier.weight(1f).clickable { store.deleteHabit(habit.id); dismiss() },
+                    color = Color(0xFFFF3B30), fontFamily = DotFont, fontSize = 15.sp)
+                else Spacer(Modifier.weight(1f))
+                OutlinedButton(dismiss) { Text("CANCEL") }
+                Button({
+                    if (name.isNotBlank() && weekdays.isNotEmpty()) {
+                        store.putHabit(habit.copy(name = name.trim(), emoji = emoji, weekdays = weekdays, remind = remind,
+                            target = target, goal = goal, priority = priority, color = color))
+                        dismiss()
+                    }
+                }, colors = ButtonDefaults.buttonColors(containerColor = tint, contentColor = onTint)) { Text("SAVE", fontWeight = FontWeight.Bold) }
+            }
+        }
+    }
+    if (picking) EmojiDialog({ picking = false }, { emoji = it; picking = false })
 }
-
-// ---- focus timer ----
 
 @Composable
 fun FocusScreen(store: Store) {
