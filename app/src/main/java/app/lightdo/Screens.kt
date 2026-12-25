@@ -76,7 +76,10 @@ fun HabitsScreen(store: Store) {
                     Emoji(habit.emoji, 36.dp)
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(habit.name.uppercase(), fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                        Text("Streak ${streak(habit.done, habit.weekdays, today)} • total ${habit.done.size}", color = Gray, fontSize = 14.sp)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            LedFlame(20.dp, streak(habit.done, habit.weekdays, today) > 0)
+                            Text(" Streak ${streak(habit.done, habit.weekdays, today)} • total ${habit.done.size}", color = Gray, fontSize = 14.sp)
+                        }
                     }
                     habit.remind?.let { Text(clockLabel(it), color = Gray, fontSize = 12.sp) }
                 }
@@ -529,5 +532,8 @@ fun SettingsScreen(store: Store, restored: () -> Unit) {
     }
     Header("Calendar")
     DeviceCalendarSetting(store)
+    Header("Notes layout")
+    ChipRow { (1..4).forEach { Chip("$it per row", store.noteColumns == it) { store.setNoteLayout(it, store.noteHeight) } } }
+    ChipRow { listOf("Short" to 120, "Medium" to 200, "Tall" to 280).forEach { (label, h) -> Chip(label, store.noteHeight == h) { store.setNoteLayout(store.noteColumns, h) } } }
     NavSettings()
 }

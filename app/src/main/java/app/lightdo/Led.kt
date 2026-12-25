@@ -8,6 +8,7 @@ import kotlin.math.sin
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -58,6 +59,10 @@ private fun led(vararg rows: String) = ImageVector.Builder("led", 24.dp, 24.dp, 
 }.build()
 
 object LedIcon {
+    val Undo = led("..#......", ".##......", "#######..", ".##...##.", "..#....#.", ".......#.", "......##.", ".#####...", ".........")
+    val Redo = led("......#..", "......##.", "..#######", ".##...##.", "#....#...", "#........", ".##......", "...#####.", ".........")
+    val Tag = led(".........", "..######.", ".#......#", "#..##...#", "#..##...#", ".#......#", "..######.", ".........", ".........")
+    val Share = led(".....##..", ".....##..", "....#....", "##.#.....", "##.......", "##.#.....", "....#....", ".....##..", ".....##..")
     val Expand = led("###...###", "#.......#", "#.......#", ".........", ".........", ".........", "#.......#", "#.......#", "###...###")
     val Flag = led("##.......", "#####....", "#######..", "#######..", "#####....", "#........", "#........", "#........", "#........")
     val Mic = led("...###...", "..#####..", "..#####..", "..#####..", "#.#####.#", "#..###..#", ".#######.", "....#....", "...###...")
@@ -147,5 +152,43 @@ fun DotRing(percent: Int, diameter: Dp) = Canvas(Modifier.size(diameter)) {
         val angle = -Math.PI / 2 + 2 * Math.PI * i / count
         drawCircle(if (i < lit) Ink else Color(0xFF444444), 2.dp.toPx(),
             Offset(center.x + (radius * cos(angle)).toFloat(), center.y + (radius * sin(angle)).toFloat()))
+    }
+}
+
+private val flames = listOf(
+    listOf("....#....", "...##....", "...###...", "..#####..", "..#####..", ".#######.", ".###.###.", ".#######.", "..#####.."),
+    listOf(".....#...", "....##...", "...###...", "..#####..", ".######..", ".#######.", ".###.###.", ".#######.", "..#####.."),
+    listOf("...#.....", "...##....", "...###...", "..#####..", "..######.", ".#######.", ".###.###.", ".#######.", "..#####.."),
+)
+
+/** Streak flame made of LEDs that flickers; grey and still when there is no streak. */
+@Composable
+fun LedFlame(size: Dp, lit: Boolean = true) {
+    val frame by androidx.compose.animation.core.rememberInfiniteTransition(label = "flame").animateFloat(
+        0f, 3f, androidx.compose.animation.core.infiniteRepeatable(
+            androidx.compose.animation.core.tween(540, easing = androidx.compose.animation.core.LinearEasing)), label = "frame")
+    val rows = flames[if (lit) frame.toInt().coerceIn(0, 2) else 0]
+    Canvas(Modifier.size(size)) {
+        val cell = this.size.width / 9
+        rows.forEachIndexed { y, row ->
+            row.forEachIndexed { x, c ->
+                if (c == '#') drawCircle(
+                    if (!lit) Color(0xFF555555) else if (y >= 5 && x in 3..5) Color(0xFFFFD60A) else Color(0xFFFF6B1A),
+                    cell * 0.42f, Offset((x + 0.5f) * cell, (y + 0.5f) * cell))
+            }
+        }
+    }
+}
+
+/** Paper pattern behind a note: "dots", "lines" or "grid". */
+fun Modifier.notePattern(kind: String, color: Color) = if (kind.isEmpty()) this else drawBehind {
+    val step = 26.dp.toPx()
+    if (kind == "dots") {
+        var y = step
+        while (y < size.height) { var x = step; while (x < size.width) { drawCircle(color, 1.5.dp.toPx(), Offset(x, y)); x += step }; y += step }
+    } else {
+        var y = step
+        while (y < size.height) { drawLine(color, Offset(0f, y), Offset(size.width, y), 1.dp.toPx()); y += step }
+        if (kind == "grid") { var x = step; while (x < size.width) { drawLine(color, Offset(x, 0f), Offset(x, size.height), 1.dp.toPx()); x += step } }
     }
 }

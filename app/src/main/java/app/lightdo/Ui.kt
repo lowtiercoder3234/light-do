@@ -24,6 +24,7 @@ import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.*
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.shape.CircleShape
@@ -37,6 +38,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.focus.FocusRequester
@@ -100,6 +102,13 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
     var adding by rememberSaveable { mutableStateOf(false) }
     var day by rememberSaveable { mutableStateOf(LocalDate.now().toEpochDay()) }
     var tagFilter by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(Vault.generation) {
+        if (Vault.generation > 0) {
+            if (openList == "Vault") openList = null
+            if (Vault.editing) noteId = null
+        }
+    }
+    LaunchedEffect(noteId) { if (noteId == null) Vault.editing = false }
 
     val editingNote = noteId
     val editingTask = store.tasks.firstOrNull { it.id == taskId }
@@ -152,6 +161,7 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
                     list == "Trash" -> TrashScreen(store)
                     list == "Settings" -> SettingsScreen(store, restored)
                     list == "Profile" -> ProfileScreen(store, restored)
+                    list == "Vault" -> VaultScreen(store, { noteId = it }) { openList = null }
                     list != null && list.startsWith("Smart:") ->
                         SmartPage(store, list.removePrefix("Smart:").toLong(), openTask) { openList = null }
                     list != null -> FolderPage(store, list, tagFilter, { tagFilter = it }, openTask, { adding = true }) {
@@ -167,7 +177,7 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
                     }
                     page == Tab.Notes -> Notes(store, { go(Tab.Search) }) { noteId = it }
                     page == Tab.Calendar -> CalendarScreen(store, day, { day = it }, tagFilter, { tagFilter = it }, openTask)
-                    else -> SearchScreen(store, openTask) { noteId = it }
+                    else -> SearchScreen(store, openTask, { noteId = it }) { openList = "Vault" }
                 }
                 Spacer(Modifier.navigationBarsPadding().height(150.dp))
             }
@@ -175,7 +185,7 @@ fun LightDoApp(store: Store, restored: () -> Unit) {
 
         Column(Modifier.align(Alignment.BottomCenter), horizontalAlignment = Alignment.End) {
             UndoBar(store)
-            if (openList !in listOf("Habits", "Focus", "Countdown", "Trash", "Settings", "Profile")) FloatingActionButton(
+            if (openList !in listOf("Habits", "Focus", "Countdown", "Trash", "Settings", "Profile", "Vault")) FloatingActionButton(
                 { if (onNotes) noteId = store.newId() else adding = true },
                 modifier = Modifier.padding(end = 20.dp, bottom = 12.dp).size(64.dp),
                 containerColor = Blue, contentColor = Color.White, shape = CircleShape,
@@ -422,18 +432,20 @@ fun TaskGroup(
     }
 }
 
-private fun noteDate(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+fun noteDate(millis: Long) = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
     .format(DateTimeFormatter.ofPattern("MMM d", Locale.ENGLISH))
 
 @Composable
-private fun NoteGrid(notes: kotlin.collections.List<Note>, open: (Long) -> Unit) {
-    notes.chunked(2).forEach { pair ->
-        Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+private fun NoteGrid(notes: kotlin.collections.List<Note>, columns: Int, cardHeight: Int, selected: List<Long>, stripe: (Note) -> Color?, toggle: (Note) -> Unit, hold: (Note) -> Unit, open: (Long) -> Unit) {
+    notes.chunked(columns).forEach { pair ->
+        Row(Modifier.fillMaxWidth(pair.size / columns.toFloat()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             pair.forEach { note ->
-                Column(Modifier.weight(1f).clickable { open(note.id) }, horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.weight(1f).combinedClickable(onClick = { if (selected.isEmpty()) open(note.id) else toggle(note) }, onLongClick = { hold(note) }),
+                    horizontalAlignment = Alignment.CenterHorizontally) {
                     Column(
-                        Modifier.fillMaxWidth().height(200.dp).clip(RoundedCornerShape(16.dp))
-                            .background(Card).padding(14.dp),
+                        Modifier.fillMaxWidth().height(cardHeight.dp).clip(RoundedCornerShape(16.dp))
+                            .background(noteCardColor(note)).then(stripe(note)?.let { c -> Modifier.drawBehind { drawRect(c, size = androidx.compose.ui.geometry.Size(size.width, 6.dp.toPx())) } } ?: Modifier).border(2.dp, if (note.id in selected) Blue else Color.Transparent, RoundedCornerShape(16.dp)).padding(14.dp),
                     ) {
                         pictures(note.images).firstOrNull()?.let { picture ->
                             val context = LocalContext.current
@@ -463,7 +475,11 @@ private fun NoteGrid(notes: kotlin.collections.List<Note>, open: (Long) -> Unit)
 }
 
 @Composable
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 private fun Notes(store: Store, search: () -> Unit, open: (Long) -> Unit) {
+    var selected by remember { mutableStateOf(listOf<Long>()) }
+    var moving by remember { mutableStateOf(false) }
+    fun toggle(note: Note) { selected = if (note.id in selected) selected - note.id else selected + note.id }
     val count = store.notes.size
     Row(verticalAlignment = Alignment.Top) {
         Column(Modifier.weight(1f)) {
@@ -487,14 +503,54 @@ private fun Notes(store: Store, search: () -> Unit, open: (Long) -> Unit) {
             Text("Last updated ${noteDate(it)}", color = Ink, fontSize = 13.sp)
         }
     }
-    val sorted = store.notes.sortedByDescending { it.updated }
+    FolderBar(store)
+    val sorted = store.notes.filter { if (store.noteFilter == 0L) visibleNote(store, it) else it.folder == store.noteFilter }.sortedWith(compareBy<Note>({ if (it.pinned > 0) 0 else 1 }, { it.pinned }).thenByDescending { it.updated })
+    if (selected.isNotEmpty()) {
+        val margin = with(androidx.compose.ui.platform.LocalDensity.current) { 96.dp.roundToPx() }
+        androidx.compose.ui.window.Popup(
+            popupPositionProvider = object : androidx.compose.ui.window.PopupPositionProvider {
+                override fun calculatePosition(anchorBounds: androidx.compose.ui.unit.IntRect, windowSize: androidx.compose.ui.unit.IntSize,
+                    layoutDirection: androidx.compose.ui.unit.LayoutDirection, popupContentSize: androidx.compose.ui.unit.IntSize) =
+                    androidx.compose.ui.unit.IntOffset((windowSize.width - popupContentSize.width) / 2, windowSize.height - popupContentSize.height - margin)
+            },
+            properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+        ) {
+        Column(Modifier.width(330.dp).clip(RoundedCornerShape(20.dp)).background(Card).border(1.dp, Line, RoundedCornerShape(20.dp)).padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("${selected.size} selected".uppercase(), fontFamily = DotFont, fontSize = 20.sp)
+            ChipRow {
+                Chip("Select all", false) { selected = sorted.map { it.id } }
+                Chip("Deselect all", false) { selected = emptyList() }
+            }
+            ChipRow {
+                val picked = sorted.filter { it.id in selected }
+                val allPinned = picked.all { it.pinned > 0 }
+                Chip(if (allPinned) "Unpin" else "Pin", false) {
+                    val base = System.currentTimeMillis()
+                    selected.mapNotNull { id -> picked.firstOrNull { it.id == id } }.forEachIndexed { i, note ->
+                        store.putNote(note.copy(pinned = if (allPinned) 0 else base + i))
+                    }
+                    selected = emptyList()
+                }
+                Chip("Move", false) { moving = true }
+                Chip("Delete", false) { selected.forEach { store.deleteNote(it) }; selected = emptyList() }
+            }
+        }
+        }
+    }
+    if (moving) FolderPicker(store, { moving = false }) { folder -> store.moveNotes(selected, folder); selected = emptyList(); moving = false }
     if (!store.noteRows) {
-        NoteGrid(sorted, open)
+        NoteGrid(sorted, store.noteColumns, store.noteHeight, selected, { n -> store.noteFolders.firstOrNull { it.id == n.folder }?.let { Color(it.color) } }, { toggle(it) }, { if (selected.isEmpty()) selected = listOf(it.id) else toggle(it) }, open)
     } else if (sorted.isNotEmpty()) {
         Group {
             sorted.forEach { note ->
-                Row2(note.title.ifBlank { "Text note" },
-                    noteDate(note.updated) + "  " + note.tags.ifBlank { note.body.replace('\n', ' ') }) { open(note.id) }
+                Column(Modifier.fillMaxWidth().background(if (note.id in selected) Raised else Color.Transparent)
+                    .combinedClickable(onClick = { if (selected.isEmpty()) open(note.id) else toggle(note) },
+                        onLongClick = { if (selected.isEmpty()) selected = listOf(note.id) else toggle(note) })
+                    .padding(16.dp)) {
+                    Text(note.title.ifBlank { "Text note" }, fontFamily = DotFont, fontSize = 18.sp, maxLines = 1)
+                    Text(noteDate(note.updated) + "  " + note.tags.ifBlank { note.body.replace('\n', ' ') }, color = Gray, fontSize = 13.sp, maxLines = 1)
+                }
             }
         }
     }
@@ -610,19 +666,31 @@ private fun CalendarScreen(
 }
 
 @Composable
-private fun SearchScreen(store: Store, openTask: (Long) -> Unit, openNote: (Long) -> Unit) {
+private fun SearchScreen(store: Store, openTask: (Long) -> Unit, openNote: (Long) -> Unit, openVault: () -> Unit) {
     var query by rememberSaveable { mutableStateOf("") }
+    val context = LocalContext.current
+    var vaultKey by remember { mutableStateOf<javax.crypto.SecretKey?>(null) }
+    // The secret code only shows a button once it is typed in full; nothing is saved or suggested.
+    LaunchedEffect(query) {
+        vaultKey = null
+        if (query.length >= 4 && Vault.exists(context)) {
+            kotlinx.coroutines.delay(300)
+            vaultKey = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { Vault.verify(context, query) }
+        }
+    }
     Title("Search")
     val speak = rememberVoiceInput { query = it }
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth(), singleLine = true,
         placeholder = { Text("Tasks and notes") },
         trailingIcon = { TextButton(onClick = speak) { Text("🎙") } })
+    vaultKey?.let { found -> Chip("Locked notes", true) { query = ""; Vault.open(context, found); openVault() } }
     if (query.isNotBlank()) {
         TaskGroup(store, store.tasks.filter {
             (it.title + "\n" + it.tags + "\n" + it.desc + "\n" + withoutTimes(it.subtasks) + "\n" + it.files)
                 .contains(query, ignoreCase = true)
         }, openTask)
-        NoteGrid(store.notes.filter { (it.title + "\n" + it.body + "\n" + it.tags).contains(query, ignoreCase = true) }, openNote)
+        NoteGrid(store.notes.filter { visibleNote(store, it) && (it.title + "\n" + it.body + "\n" + it.tags).contains(query, ignoreCase = true) },
+            store.noteColumns, store.noteHeight, emptyList(), { store.noteFolders.firstOrNull { f -> f.id == it.folder }?.let { f -> Color(f.color) } }, {}, {}, openNote)
     }
 }
 

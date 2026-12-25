@@ -26,8 +26,8 @@ import java.time.LocalDateTime
 import java.time.LocalTime
 import java.time.ZoneId
 
-const val OPEN = "☐ "
-const val CHECKED = "☑ "
+const val OPEN = "[ ] "
+const val CHECKED = "[x] "
 const val WONT_DO = "Won't Do"
 /** Separates a checklist line from its reminder time (epoch millis). */
 const val AT = "\u001F"
@@ -67,7 +67,10 @@ data class Task(
 
 data class Note(val id: Long, val title: String, val body: String, val updated: Long = System.currentTimeMillis(), val tags: String = "",
     val images: String = "", val marks: String = "",
-    val links: String = "", val deleted: Long? = null)
+    val links: String = "", val deleted: Long? = null,
+    /** "argb;pattern" background of the editor, and the order a pinned note is shown in (0 = not pinned). */
+    val bg: String = "", val pinned: Long = 0,
+    val folder: Long = 0, val ink: String = "")
 
 data class Habit(
     val id: Long,
@@ -84,6 +87,9 @@ data class Habit(
     val goal: Int = 1,
     val priority: Int = 1,
     val color: Int = 0,
+    /** Snooze: 0 none, 1 period (daily until done), 2 exact time; snoozeUntil is epoch millis. */
+    val snoozeUntil: Long = 0,
+    val snoozeMode: Int = 0,
 )
 
 data class Countdown(val id: Long, val title: String, val day: Long, val yearly: Boolean = false)
@@ -147,6 +153,11 @@ class Store private constructor(private val context: Context) {
     var matrixView by mutableStateOf(prefs.getBoolean("matrixView", false))
         private set
     var noteRows by mutableStateOf(prefs.getBoolean("noteRows", false))
+    val noteFolders = mutableStateListOf<NoteFolder>()
+    var noteFilter by mutableStateOf(0L)
+    var showHidden by mutableStateOf(false)
+    var noteColumns by mutableStateOf(prefs.getInt("noteColumns", 2))
+    var noteHeight by mutableStateOf(prefs.getInt("noteHeight", 200))
         private set
 
     fun toggleMatrixView() {
@@ -243,16 +254,30 @@ class Store private constructor(private val context: Context) {
         prefs.edit().putBoolean("noteRows", noteRows).apply()
     }
 
+    fun setNoteLayout(columns: Int, height: Int) {
+        noteColumns = columns
+        noteHeight = height
+        prefs.edit().putInt("noteColumns", columns).putInt("noteHeight", height).apply()
+    }
+
     init {
         array("tasks").forEachObject { tasks.add(readTask(it)) }
         array("trashTasks").forEachObject { trashedTasks.add(readTask(it)) }
         array("notes").forEachObject { notes.add(readNote(it)) }
+        array("noteFolders").forEachObject { noteFolders.add(NoteFolder(it.getLong("id"), it.getString("name"), it.optInt("color"), it.optBoolean("hidden"))) }
         array("trashNotes").forEachObject { trashedNotes.add(readNote(it)) }
+        // Checklists used to be saved with box symbols; they are now plain "[ ]" and "[x]".
+        fun plainChecks(text: String) = text.split("\n").joinToString("\n") {
+            if (it.startsWith("☐ ")) OPEN + it.drop(2) else if (it.startsWith("☑ ")) CHECKED + it.drop(2) else it
+        }
+        notes.indices.forEach { notes[it] = notes[it].copy(body = plainChecks(notes[it].body)) }
+        tasks.indices.forEach { tasks[it] = tasks[it].copy(subtasks = plainChecks(tasks[it].subtasks)) }
         array("habits").forEachObject {
             habits.add(Habit(it.getLong("id"), it.getString("name"), it.optString("emoji", "✅"),
                 numbers(it.optString("weekdays")).map { n -> n.toInt() }.toSet(), numbers(it.optString("done")).toSet(),
                 if (it.has("remind")) it.getInt("remind") else null,
-                it.optInt("target", 7), it.optInt("goal", 1), it.optInt("priority", 1), it.optInt("color", 0)))
+                it.optInt("target", 7), it.optInt("goal", 1), it.optInt("priority", 1), it.optInt("color", 0),
+                it.optLong("snoozeUntil", 0), it.optInt("snoozeMode", 0)))
         }
         array("countdowns").forEachObject {
             countdowns.add(Countdown(it.getLong("id"), it.getString("title"), it.getLong("day"), it.optBoolean("yearly")))
@@ -295,12 +320,12 @@ class Store private constructor(private val context: Context) {
     private fun readNote(it: JSONObject): Note {
         val id = it.getLong("id")
         return Note(id, it.getString("title"), it.getString("body"), it.optLong("updated", id), it.optString("tags"),
-            it.optString("images"), it.optString("marks"), it.optString("links"), it.longOrNull("deleted"))
+            it.optString("images"), it.optString("marks"), it.optString("links"), it.longOrNull("deleted"), it.optString("bg"), it.optLong("pinned", 0), it.optLong("folder", 0), it.optString("ink"))
     }
 
     private fun write(it: Note) = JSONObject().put("id", it.id).put("title", it.title).put("body", it.body)
         .put("updated", it.updated).put("tags", it.tags)
-        .put("images", it.images).put("marks", it.marks).put("links", it.links).put("deleted", it.deleted)
+        .put("bg", it.bg).put("pinned", it.pinned).put("folder", it.folder).put("ink", it.ink).put("images", it.images).put("marks", it.marks).put("links", it.links).put("deleted", it.deleted)
 
     fun newId(): Long {
         lastId = maxOf(System.currentTimeMillis(), lastId + 1)
@@ -405,15 +430,40 @@ class Store private constructor(private val context: Context) {
     // ---- notes ----
 
     /** Saves a note; a completely empty note is removed. */
+    fun findNote(id: Long): Note? = notes.firstOrNull { it.id == id } ?: Vault.notes.firstOrNull { it.id == id }
+
+    fun putFolder(folder: NoteFolder) {
+        val i = noteFolders.indexOfFirst { it.id == folder.id }
+        if (i >= 0) noteFolders[i] = folder else noteFolders.add(folder)
+        save()
+    }
+
+    fun removeFolder(id: Long) {
+        noteFolders.removeAll { it.id == id }
+        notes.indices.forEach { if (notes[it].folder == id) notes[it] = notes[it].copy(folder = 0) }
+        if (noteFilter == id) noteFilter = 0
+        save()
+    }
+
+    fun moveNotes(ids: List<Long>, folder: Long) {
+        notes.indices.forEach { if (notes[it].id in ids) notes[it] = notes[it].copy(folder = folder) }
+        save()
+    }
+
+    fun takeNotes(folder: Long): List<Note> = notes.filter { it.folder == folder }.also { notes.removeAll(it); save() }
+    fun addNotes(list: List<Note>) { notes.addAll(list); save() }
+
     fun putNote(note: Note) {
+        if (Vault.owns(note.folder)) { Vault.put(context, note); return }
         val i = notes.indexOfFirst { it.id == note.id }
-        if (note.title.isBlank() && note.body.isBlank() && note.images.isBlank()) {
+        if (note.title.isBlank() && note.body.isBlank() && note.images.isBlank() && note.ink.isBlank()) {
             if (i >= 0) notes.removeAt(i)
         } else if (i >= 0) notes[i] = note else notes.add(0, note)
         save()
     }
 
     fun deleteNote(id: Long) {
+        if (Vault.has(id)) { Vault.delete(context, id); return }
         val note = notes.firstOrNull { it.id == id } ?: return
         notes.remove(note)
         trashedNotes.add(0, note.copy(deleted = System.currentTimeMillis()))
@@ -498,10 +548,11 @@ class Store private constructor(private val context: Context) {
             .putString("trashTasks", json(trashedTasks) { write(it) })
             .putString("notes", json(notes) { write(it) })
             .putString("trashNotes", json(trashedNotes) { write(it) })
+            .putString("noteFolders", json(noteFolders) { JSONObject().put("id", it.id).put("name", it.name).put("color", it.color).put("hidden", it.hidden) })
             .putString("habits", json(habits) {
                 JSONObject().put("id", it.id).put("name", it.name).put("emoji", it.emoji)
                     .put("weekdays", it.weekdays.joinToString(",")).put("done", it.done.joinToString(",")).put("remind", it.remind)
-                    .put("target", it.target).put("goal", it.goal).put("priority", it.priority).put("color", it.color)
+                    .put("target", it.target).put("goal", it.goal).put("priority", it.priority).put("color", it.color).put("snoozeUntil", it.snoozeUntil).put("snoozeMode", it.snoozeMode)
             })
             .putString("countdowns", json(countdowns) {
                 JSONObject().put("id", it.id).put("title", it.title).put("day", it.day).put("yearly", it.yearly)
@@ -535,13 +586,19 @@ class Store private constructor(private val context: Context) {
             }
         }
         habits.forEach { habit ->
+            val label = "${habit.emoji} ${habit.name}"
+            val snoozing = habit.snoozeMode != 0 && habit.snoozeUntil > now
+            if (habit.snoozeMode == 2 && snoozing) add("h:${habit.id}:s", habit.snoozeUntil, label)
             val minute = habit.remind ?: return@forEach
             val time = LocalTime.of(minute / 60, minute % 60)
-            val next = (0L..7L).map { LocalDateTime.of(LocalDate.now().plusDays(it), time) }.firstOrNull {
-                it.dayOfWeek.value in habit.weekdays && it.atZone(zone).toInstant().toEpochMilli() > now &&
-                    it.toLocalDate().toEpochDay() !in habit.done
+            val next = (0L..40L).map { LocalDateTime.of(LocalDate.now().plusDays(it), time) }.firstOrNull {
+                val at = it.atZone(zone).toInstant().toEpochMilli()
+                val inPeriod = snoozing && habit.snoozeMode == 1 && at <= habit.snoozeUntil
+                at > now && it.toLocalDate().toEpochDay() !in habit.done &&
+                    (it.dayOfWeek.value in habit.weekdays || inPeriod) &&
+                    !(snoozing && habit.snoozeMode == 2 && at < habit.snoozeUntil)
             }
-            add("h:${habit.id}", next?.atZone(zone)?.toInstant()?.toEpochMilli(), "${habit.emoji} ${habit.name}")
+            add("h:${habit.id}", next?.atZone(zone)?.toInstant()?.toEpochMilli(), label)
         }
         add("pomo", pomoEnd.takeIf { it > 0 }, if (pomoBreak) "Break is over" else "Focus session finished")
         Reminders.replace(context, alarms)
@@ -630,13 +687,20 @@ object Reminders {
                 Intent(context, ReminderReceiver::class.java).setAction("app.lightdo.ACT")
                     .setData(Uri.parse("lightdo://act/$key/$minutes")).putExtra("key", key).putExtra("minutes", minutes),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val showDone = habit == null || LocalDate.now().dayOfWeek.value in habit.weekdays ||
+                (habit.snoozeMode != 0 && habit.snoozeUntil > System.currentTimeMillis() - 600_000L)
+            val snoozeScreen = PendingIntent.getActivity(context, key.hashCode(),
+                Intent(context, SnoozeActivity::class.java).putExtra("id", habit?.id ?: 0L).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val view = RemoteViews(context.packageName, R.layout.notif_habit).apply {
                 setTextViewText(R.id.notif_title, "Reminder: Habit Time")
                 setTextViewText(R.id.notif_habit, text)
                 setTextViewText(R.id.notif_body, "Don't miss your streak! Ready for today's session?")
                 setTextViewText(R.id.notif_chip, "●  Streak: $streak days • Target: ${habit?.target ?: 7}x/week")
                 setOnClickPendingIntent(R.id.notif_done, action(0))
-                setOnClickPendingIntent(R.id.notif_snooze, action(15))
+                setOnClickPendingIntent(R.id.notif_snooze, snoozeScreen)
+                setTextViewText(R.id.notif_snooze, "⏰  Snooze…")
+                if (!showDone) setViewVisibility(R.id.notif_done, android.view.View.GONE)
             }
             builder.setContentTitle("Reminder: Habit Time").setContentText(text)
                 .setStyle(Notification.DecoratedCustomViewStyle())
@@ -723,7 +787,7 @@ class ReminderReceiver : BroadcastReceiver() {
         val store = Store.get(context)
         if (parts[0] == "h") {
             val habit = store.habits.firstOrNull { it.id == parts.getOrNull(1)?.toLongOrNull() } ?: return
-            if (minutes == 0) store.putHabit(habit.copy(done = habit.done + LocalDate.now().toEpochDay()))
+            if (minutes == 0) store.putHabit(habit.copy(done = habit.done + LocalDate.now().toEpochDay(), snoozeMode = 0, snoozeUntil = 0))
             else Reminders.snooze(context, "h:${habit.id}:s", "${habit.emoji} ${habit.name}", minutes)
             return
         }

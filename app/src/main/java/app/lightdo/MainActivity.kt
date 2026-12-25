@@ -40,9 +40,15 @@ class MainActivity : ComponentActivity() {
         read(intent)
     }
 
+    override fun onStop() {
+        super.onStop()
+        Vault.lock()
+    }
+
     override fun onStart() {
         super.onStart()
         Lock.onStart(this)
+        AutoBackup.runIfDue(applicationContext)
         // With a PIN set, keep the content out of screenshots and the recent apps list.
         if (Lock.enabled(this)) window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         else window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)

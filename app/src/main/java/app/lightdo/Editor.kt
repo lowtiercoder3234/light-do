@@ -2,6 +2,25 @@
 
 package app.lightdo
 
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Slider
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.runtime.mutableStateListOf
 import android.graphics.Bitmap
 import android.graphics.Paint
 import androidx.activity.compose.BackHandler
@@ -135,8 +154,8 @@ private class MarkStyles(private val marks: List<Mark>) : VisualTransformation {
                     "u" -> SpanStyle(textDecoration = TextDecoration.Underline)
                     "s" -> SpanStyle(textDecoration = TextDecoration.LineThrough)
                     "size" -> SpanStyle(fontSize = it.arg.sp)
-                    "color" -> SpanStyle(color = textColors[it.arg.coerceIn(textColors.indices)])
-                    "hl" -> SpanStyle(background = highlights[it.arg.coerceIn(highlights.indices)])
+                    "color" -> SpanStyle(color = if (it.arg < 0) Color(it.arg) else textColors[it.arg.coerceIn(textColors.indices)])
+                    "hl" -> SpanStyle(background = if (it.arg < 0) Color(it.arg) else highlights[it.arg.coerceIn(highlights.indices)])
                     else -> SpanStyle()
                 }
                 add(style, it.start, it.end)
@@ -156,12 +175,12 @@ private class MarkStyles(private val marks: List<Mark>) : VisualTransformation {
 // ---- toolbar ----
 
 private val defaultTools = listOf(
-    "b", "i", "u", "s", "size", "color", "hl", "bullet", "indent", "outdent", "check", "draw", "image", "mention",
+    "b", "i", "u", "s", "size", "color", "hl", "bullet", "num", "upper", "lower", "indent", "outdent", "check", "bg", "draw", "image", "mention",
 )
 
 private val toolNames = mapOf(
     "b" to "Bold", "i" to "Italic", "u" to "Underline", "s" to "Strikethrough", "size" to "Font size",
-    "color" to "Text color", "hl" to "Highlight", "bullet" to "Bullet point", "indent" to "Indent",
+    "color" to "Text color", "hl" to "Highlight", "bullet" to "Bullet point", "num" to "Numbered list", "upper" to "Lettered list A.", "lower" to "Lettered list a.", "bg" to "Background", "indent" to "Indent",
     "outdent" to "Outdent", "check" to "Checklist", "draw" to "Draw", "image" to "Image", "mention" to "Mention task",
 )
 
@@ -184,7 +203,7 @@ private fun ToolIcon(tool: String, tint: Color) {
         Icon(icon, toolNames[tool], Modifier.size(22.dp), tint = tint)
     } else {
         Text(
-            when (tool) { "b" -> "B"; "i" -> "I"; "u" -> "U"; "s" -> "S"; else -> "Aa" },
+            when (tool) { "b" -> "B"; "i" -> "I"; "u" -> "U"; "s" -> "S"; "num" -> "1."; "upper" -> "A."; "lower" -> "a."; "bg" -> "BG"; else -> "Aa" },
             color = tint, fontSize = 19.sp,
             fontWeight = if (tool == "b") FontWeight.Bold else FontWeight.Medium,
             fontStyle = if (tool == "i") FontStyle.Italic else FontStyle.Normal,
@@ -421,7 +440,7 @@ fun NoteEditor(
     openNote: (Long) -> Unit,
     openTask: (Long) -> Unit,
 ) {
-    val existing = store.notes.firstOrNull { it.id == id }
+    val existing = store.findNote(id)
     val context = LocalContext.current
     var title by rememberSaveable(id) { mutableStateOf(existing?.title ?: "") }
     var tags by rememberSaveable(id) { mutableStateOf(existing?.tags ?: "") }
@@ -435,6 +454,17 @@ fun NoteEditor(
     var arranging by remember { mutableStateOf(false) }
     var mentioning by remember { mutableStateOf(false) }
     var links by rememberSaveable(id) { mutableStateOf(existing?.links ?: "") }
+    var bg by rememberSaveable(id) { mutableStateOf(existing?.bg ?: "") }
+    var ink by rememberSaveable(id) { mutableStateOf(existing?.ink ?: "") }
+    var inking by remember { mutableStateOf(false) }
+    var inkColor by remember { mutableStateOf<Color?>(null) }
+    var inkWidth by remember { mutableStateOf(3f) }
+    val newFolder = if (Vault.editing && Vault.isOpen) Vault.currentFolder else store.noteFilter
+    val inVault = Vault.owns(existing?.folder ?: newFolder)
+    var picker by remember { mutableStateOf<String?>(null) }
+    var bgMenu by remember { mutableStateOf(false) }
+    val undo = remember(id) { mutableStateListOf<Pair<TextFieldValue, String>>() }
+    val redo = remember(id) { mutableStateListOf<Pair<TextFieldValue, String>>() }
     var editingPicture by remember { mutableStateOf(-1) }
     var movingPicture by remember { mutableStateOf(-1) }
     var tagging by remember { mutableStateOf(false) }
@@ -442,15 +472,22 @@ fun NoteEditor(
     var menu by remember { mutableStateOf<String?>(null) }
 
     // Saved on every change so nothing is lost if the app is closed.
-    fun save() = store.putNote(Note(id, title, body.text, tags = tags, images = images, marks = savedMarks, links = links))
+    fun save() = store.putNote(Note(id, title, body.text, tags = tags, images = images, marks = savedMarks, links = links, bg = bg, pinned = existing?.pinned ?: 0, folder = existing?.folder ?: newFolder, ink = ink))
     val pickImage = rememberImagePicker { images = addPicture(images, it); save() }
     BackHandler(onBack = close)
 
     val checklist = isChecklist(body.text)
     val marks = decodeMarks(savedMarks)
+    val bgColor = bg.substringBefore(";").toIntOrNull()?.let { Color(it) } ?: Card
+    val pattern = bg.substringAfter(";", "")
+    val fg = if (bgColor.luminance() > 0.5f) Color(0xFF111111) else Ink
 
-    fun edit(value: TextFieldValue) {
+    fun edit(input: TextFieldValue) {
+        val value = autoList(body, input)
         if (value.text != body.text) {
+            undo.add(body to savedMarks)
+            if (undo.size > 100) undo.removeAt(0)
+            redo.clear()
             savedMarks = encodeMarks(shift(marks, body.text, value.text, active))
             body = value
             save()
@@ -491,6 +528,35 @@ fun NoteEditor(
         }
     }
 
+    fun step(from: MutableList<Pair<TextFieldValue, String>>, to: MutableList<Pair<TextFieldValue, String>>) {
+        if (from.isEmpty()) return
+        to.add(body to savedMarks)
+        val (value, marksText) = from.removeAt(from.lastIndex)
+        body = value
+        savedMarks = marksText
+        save()
+    }
+
+    /** Numbered or lettered line prefix; continues from the nearest list line above, even across blank lines. */
+    fun listPrefix(kind: String) {
+        val text = body.text
+        val cursor = body.selection.min
+        val start = if (cursor == 0) 0 else text.lastIndexOf('\n', cursor - 1) + 1
+        val line = text.substring(start, text.indexOf('\n', start).let { if (it < 0) text.length else it })
+        Regex("^(\\d+|[A-Za-z])\\. ").find(line)?.let {
+            edit(TextFieldValue(text.removeRange(start, start + it.value.length), TextRange(maxOf(start, cursor - it.value.length))))
+            return
+        }
+        val above = text.substring(0, start).dropLast(1).split("\n").lastOrNull { it.isNotBlank() } ?: ""
+        val found = when (kind) { "num" -> "^\\s*(\\d+)\\. "; "upper" -> "^\\s*([A-Z])\\. "; else -> "^\\s*([a-z])\\. " }
+        val last = Regex(found).find(above)?.groupValues?.get(1)
+        val label = when (kind) {
+            "num" -> ((last?.toIntOrNull() ?: 0) + 1).toString()
+            else -> ((last?.firstOrNull()?.let { it + 1 } ?: if (kind == "upper") 'A' else 'a')).toString()
+        }
+        linePrefix("$label. ", true)
+    }
+
     fun setText(text: String) {
         body = TextFieldValue(text, TextRange(text.length))
         savedMarks = ""
@@ -505,15 +571,18 @@ fun NoteEditor(
                 val text = body.text
                 val cursor = body.selection.min
                 val start = if (cursor == 0) 0 else text.lastIndexOf('\n', cursor - 1) + 1
-                linePrefix("• ", !text.startsWith("• ", start))
+                val has = if (text.startsWith("• ", start)) "• " else if (text.startsWith("- ", start)) "- " else null
+                if (has != null) linePrefix(has, false) else linePrefix("- ", true)
             }
+            "num", "upper", "lower" -> listPrefix(tool)
+            "bg" -> bgMenu = true
             "indent" -> linePrefix("    ", true)
             "outdent" -> linePrefix("    ", false)
             "check" -> setText(
                 if (checklist) body.text.split("\n").joinToString("\n") { it.removePrefix(OPEN).removePrefix(CHECKED) }
                 else body.text.split("\n").joinToString("\n") { OPEN + it }
             )
-            "draw" -> drawing = true
+            "draw" -> inking = !inking
             "image" -> pickImage()
             "mention" -> if (checklist) {
                 mentioning = true
@@ -538,16 +607,22 @@ fun NoteEditor(
         save()
     }
 
-    Column(Modifier.fillMaxSize().background(Card).systemBarsPadding().imePadding()) {
+    Column(Modifier.fillMaxSize().background(bgColor).notePattern(pattern, fg.copy(alpha = 0.10f)).systemBarsPadding().imePadding()) {
         Row(Modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = close) { Icon(Ion.Back, "Back") }
             Spacer(Modifier.weight(1f))
-            IconButton(onClick = { tagging = true }) {
-                Icon(Ion.Tag, "Tags", Modifier.size(22.dp), tint = tagList(tags).firstOrNull()?.let { tagColor(it) } ?: Gray)
+            IconButton(onClick = { step(undo, redo) }, enabled = undo.isNotEmpty()) {
+                Icon(LedIcon.Undo, "Undo", Modifier.size(22.dp), tint = if (undo.isNotEmpty()) fg else Color(0xFF555555))
             }
-            IconButton(onClick = { sharing = true }) { Icon(Ion.Share, "Share", Modifier.size(22.dp), tint = Gray) }
+            IconButton(onClick = { step(redo, undo) }, enabled = redo.isNotEmpty()) {
+                Icon(LedIcon.Redo, "Redo", Modifier.size(22.dp), tint = if (redo.isNotEmpty()) fg else Color(0xFF555555))
+            }
+            IconButton(onClick = { tagging = true }) {
+                Icon(LedIcon.Tag, "Tags", Modifier.size(22.dp), tint = tagList(tags).firstOrNull()?.let { tagColor(it) } ?: Gray)
+            }
+            IconButton(onClick = { sharing = true }) { Icon(LedIcon.Share, "Share", Modifier.size(22.dp), tint = Gray) }
             IconButton(onClick = { store.deleteNote(id); close() }) {
-                Icon(Ion.Trash, "Delete", Modifier.size(22.dp), tint = Gray)
+                Icon(LedIcon.Trash, "Delete", Modifier.size(22.dp), tint = Gray)
             }
         }
 
@@ -559,14 +634,14 @@ fun NoteEditor(
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             TextField(title, { title = it; save() }, Modifier.fillMaxWidth(), singleLine = true,
-                colors = plainField(), textStyle = TextStyle(fontFamily = AppFont, fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                colors = plainField(), textStyle = TextStyle(fontFamily = AppFont, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = fg),
                 placeholder = { Text("Title", fontSize = 24.sp) })
             if (tagList(tags).isNotEmpty()) {
                 Row(Modifier.padding(horizontal = 16.dp).clickable { tagging = true },
                     horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     tagList(tags).forEach {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Ion.Tag, null, Modifier.size(14.dp), tint = tagColor(it))
+                            Icon(LedIcon.Tag, null, Modifier.size(14.dp), tint = tagColor(it))
                             Text(" $it", fontSize = 13.sp, color = Gray)
                         }
                     }
@@ -598,9 +673,11 @@ fun NoteEditor(
                             value = body,
                             onValueChange = { edit(it) },
                             modifier = Modifier.fillMaxWidth().heightIn(min = 160.dp),
-                            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, fontSize = 16.sp, color = Ink),
+                            textStyle = TextStyle(fontFamily = androidx.compose.ui.text.font.FontFamily.Default, fontSize = 16.sp, color = fg),
+                            cursorBrush = SolidColor(fg),
                             visualTransformation = MarkStyles(marks),
                         )
+                        InkLayer(ink, inking, inkColor ?: fg, inkWidth) { ink = it; save() }
                     }
                     all.forEachIndexed { i, picture ->
                         if (picture.mode == "front" || (picture.mode == "behind" && movingPicture == i)) {
@@ -648,11 +725,26 @@ fun NoteEditor(
                             .border(1.dp, Gray, CircleShape).clickable { format("hl", i, false); menu = null })
                     }
                 }
+                if (menu == "color" || menu == "hl" || menu == "size") TextButton(onClick = { picker = menu; menu = null }) { Text("Custom") }
+            }
+        }
+        if (inking) {
+            Row(Modifier.fillMaxWidth().background(Background).horizontalScroll(rememberScrollState()).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(fg, Color(0xFFE5484D), Color(0xFFF59E0B), Color(0xFF10B981), Color(0xFF0A7AFF), Color(0xFF8B5CF6)).forEach { c ->
+                    Box(Modifier.size(30.dp).clip(CircleShape).background(c).border(2.dp, if ((inkColor ?: fg) == c) Blue else Gray, CircleShape).clickable { inkColor = c })
+                }
+                listOf(2f to "Thin", 4f to "Medium", 8f to "Thick").forEach { (w, label) ->
+                    TextButton(onClick = { inkWidth = w }) { Text(label, color = if (inkWidth == w) Blue else Gray) }
+                }
+                TextButton(onClick = { ink = encodeInk(decodeInk(ink).dropLast(1)); save() }) { Text("Undo stroke") }
+                TextButton(onClick = { ink = ""; save() }) { Text("Clear") }
+                TextButton(onClick = { inking = false }) { Text("Done") }
             }
         }
         Row(Modifier.fillMaxWidth().background(Background).horizontalScroll(rememberScrollState())) {
             tools(store.toolOrder).forEach { tool ->
-                val enabled = !checklist || tool in listOf("check", "draw", "image", "mention")
+                val enabled = (!checklist || tool in listOf("check", "image", "mention", "bg")) && !(inVault && tool == "image")
                 val tint = if (!enabled) Color(0xFF555555) else if (tool in active) Blue else Color(0xFFCCCCCC)
                 IconButton(onClick = { use(tool) }, enabled = enabled) { ToolIcon(tool, tint) }
             }
@@ -662,6 +754,37 @@ fun NoteEditor(
         }
     }
 
+    when (picker) {
+        "size" -> {
+            var text by remember { mutableStateOf("") }
+            AlertDialog(onDismissRequest = { picker = null }, title = { Text("Font size") },
+                text = { OutlinedTextField(text, { text = it.filter(Char::isDigit).take(2) }, singleLine = true,
+                    label = { Text("8 to 96") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)) },
+                confirmButton = { TextButton(onClick = { text.toIntOrNull()?.let { format("size", it.coerceIn(8, 96), false) }; picker = null }) { Text("OK") } })
+        }
+        "color", "hl" -> ColorPickerDialog({ picker = null }) { format(picker ?: "hl", it.toArgb(), false); picker = null }
+        "bg" -> ColorPickerDialog({ picker = null }) { bg = it.toArgb().toString() + ";" + pattern; save(); picker = null }
+    }
+    if (bgMenu) AlertDialog(onDismissRequest = { bgMenu = false }, title = { Text("Background") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(0xFF131313, 0xFF000000, 0xFFFFFFFF, 0xFFFFF3A3, 0xFFC8F7C5, 0xFFCDE7FF, 0xFFFFD6E7).forEach { c ->
+                        Box(Modifier.size(34.dp).clip(CircleShape).background(Color(c)).border(1.dp, Gray, CircleShape)
+                            .clickable { bg = (if (c == 0xFF131313) "" else c.toInt().toString()) + ";" + pattern; save() })
+                    }
+                    TextButton(onClick = { bgMenu = false; picker = "bg" }) { Text("Custom") }
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf("" to "None", "dots" to "Dots", "lines" to "Lines", "grid" to "Grid").forEach { (p, label) ->
+                        TextButton(onClick = { bg = bg.substringBefore(";") + ";" + p; save() }) {
+                            Text(label, color = if (pattern == p) Blue else Gray)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = { bgMenu = false }) { Text("Done") } })
     if (sharing) ShareDialog(Document(title.ifBlank { "Note" }, body.text, images)) { sharing = false }
     if (arranging) ArrangeDialog(store) { arranging = false }
     if (tagging) TagDialog(store, tags, { tags = it; save() }) { tagging = false }
@@ -682,5 +805,84 @@ fun NoteEditor(
         PictureEditor(images, editingPicture, true, { images = it; save() }, { movingPicture = editingPicture }) {
             editingPicture = -1
         }
+    }
+}
+
+@Composable
+private fun ColorPickerDialog(dismiss: () -> Unit, pick: (Color) -> Unit) {
+    var r by remember { mutableStateOf(0.5f) }
+    var g by remember { mutableStateOf(0.5f) }
+    var b by remember { mutableStateOf(0.5f) }
+    AlertDialog(
+        onDismissRequest = dismiss, title = { Text("Custom colour") },
+        text = {
+            Column {
+                Box(Modifier.fillMaxWidth().height(40.dp).clip(RoundedCornerShape(10.dp)).background(Color(r, g, b)))
+                Slider(r, { r = it }); Slider(g, { g = it }); Slider(b, { b = it })
+            }
+        },
+        confirmButton = { TextButton(onClick = { pick(Color(r, g, b)) }) { Text("OK") } },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Cancel") } },
+    )
+}
+
+/** Enter after a list line starts the next item; Enter on an empty item ends the list. */
+private fun autoList(old: TextFieldValue, value: TextFieldValue): TextFieldValue {
+    val at = value.selection.start
+    if (value.text.length != old.text.length + 1 || !value.selection.collapsed || at == 0 || value.text[at - 1] != '\n') return value
+    val lineStart = value.text.lastIndexOf('\n', at - 2) + 1
+    val line = value.text.substring(lineStart, at - 1)
+    val m = Regex("^(\\s*)(?:(\\d+)\\.|([A-Za-z])\\.|([-•])) ").find(line) ?: return value
+    if (line.length == m.value.length) {
+        return TextFieldValue(value.text.removeRange(lineStart, lineStart + m.value.length), TextRange(at - m.value.length))
+    }
+    val indent = m.groupValues[1]
+    val next = when {
+        m.groupValues[2].isNotEmpty() -> "${m.groupValues[2].toInt() + 1}. "
+        m.groupValues[3].isNotEmpty() -> "${m.groupValues[3][0] + 1}. "
+        else -> "${m.groupValues[4]} "
+    }
+    return TextFieldValue(value.text.substring(0, at) + indent + next + value.text.substring(at), TextRange(at + indent.length + next.length))
+}
+
+private class InkStroke(val color: Int, val width: Float, val points: List<Offset>)
+
+private fun decodeInk(value: String) = value.split("|").mapNotNull { part ->
+    val head = part.substringBefore(";").split(",")
+    if (head.size != 2) return@mapNotNull null
+    InkStroke(head[0].toInt(), head[1].toInt() / 10f, part.substringAfter(";", "").split(";").mapNotNull { p ->
+        p.split(":").takeIf { it.size == 2 }?.let { Offset(it[0].toInt() / 10f, it[1].toInt() / 10f) }
+    })
+}
+
+private fun encodeInk(strokes: List<InkStroke>) = strokes.joinToString("|") { s ->
+    "${s.color},${(s.width * 10).toInt()};" + s.points.joinToString(";") { "${(it.x * 10).toInt()}:${(it.y * 10).toInt()}" }
+}
+
+/** Pen strokes drawn straight on the note. They are stored as vectors in the note, not as a picture. */
+@Composable
+private fun BoxScope.InkLayer(ink: String, inking: Boolean, pen: Color, width: Float, commit: (String) -> Unit) {
+    val density = LocalDensity.current.density
+    val strokes = remember(ink) { decodeInk(ink) }
+    val current = remember { mutableStateListOf<Offset>() }
+    val gestures = if (!inking) Modifier else Modifier.pointerInput(pen, width, ink) {
+        detectDragGestures(
+            onDragStart = { current.clear(); current.add(it / density) },
+            onDrag = { change, _ -> current.add(change.position / density) },
+            onDragEnd = {
+                if (current.size > 1) commit(encodeInk(strokes + InkStroke(pen.toArgb(), width, current.toList())))
+                current.clear()
+            },
+            onDragCancel = { current.clear() },
+        )
+    }
+    Canvas(Modifier.matchParentSize().then(gestures)) {
+        fun draw(stroke: InkStroke) {
+            for (i in 1 until stroke.points.size) {
+                drawLine(Color(stroke.color), stroke.points[i - 1] * density, stroke.points[i] * density, stroke.width * density, StrokeCap.Round)
+            }
+        }
+        strokes.forEach { draw(it) }
+        if (current.size > 1) draw(InkStroke(pen.toArgb(), width, current.toList()))
     }
 }

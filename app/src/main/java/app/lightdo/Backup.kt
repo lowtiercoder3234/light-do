@@ -1,6 +1,7 @@
 package app.lightdo
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,14 +17,37 @@ import java.util.zip.ZipOutputStream
 
 /** A backup is a zip: data.json (all settings and items) plus the images/ and files/ folders. */
 object Backup {
-    private val folders = listOf("images", "files")
+    private val folders = listOf("images", "files", "profile", "vault")
+    /** Extra preference files that belong to features added later. Add every new prefs file here. */
+    private val extraPrefs = listOf("nav", "profile", "autobackup")
+
+    private fun dump(prefs: SharedPreferences) = JSONObject().also { json ->
+        prefs.all.forEach { (key, value) ->
+            val type = when (value) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; else -> "s" }
+            json.put(key, JSONObject().put("t", type).put("v", value))
+        }
+    }
+
+    private fun restore(prefs: SharedPreferences, json: JSONObject) {
+        val edit = prefs.edit().clear()
+        json.keys().forEach { key ->
+            if (key == "__prefs") return@forEach
+            val item = json.getJSONObject(key)
+            when (item.getString("t")) {
+                "b" -> edit.putBoolean(key, item.getBoolean("v"))
+                "i" -> edit.putInt(key, item.getInt("v"))
+                "l" -> edit.putLong(key, item.getLong("v"))
+                else -> edit.putString(key, item.getString("v"))
+            }
+        }
+        edit.commit()
+    }
 
     fun write(context: Context, uri: Uri) {
-        val data = JSONObject()
-        context.getSharedPreferences("lightdo", Context.MODE_PRIVATE).all.forEach { (key, value) ->
-            val type = when (value) { is Boolean -> "b"; is Int -> "i"; is Long -> "l"; else -> "s" }
-            data.put(key, JSONObject().put("t", type).put("v", value))
-        }
+        val data = dump(context.getSharedPreferences("lightdo", Context.MODE_PRIVATE))
+        data.put("__prefs", JSONObject().also { extra ->
+            extraPrefs.forEach { extra.put(it, dump(context.getSharedPreferences(it, Context.MODE_PRIVATE))) }
+        })
         context.contentResolver.openOutputStream(uri, "wt")!!.use { out ->
             ZipOutputStream(out).use { zip ->
                 zip.putNextEntry(ZipEntry("data.json"))
@@ -60,19 +84,15 @@ object Backup {
         }
         val saved = data ?: error("Not a Light Do backup")
         require(saved.has("tasks") || saved.has("notes")) { "Not a Light Do backup" }
-        val edit = context.getSharedPreferences("lightdo", Context.MODE_PRIVATE).edit().clear()
-        saved.keys().forEach { key ->
-            val item = saved.getJSONObject(key)
-            when (item.getString("t")) {
-                "b" -> edit.putBoolean(key, item.getBoolean("v"))
-                "i" -> edit.putInt(key, item.getInt("v"))
-                "l" -> edit.putLong(key, item.getLong("v"))
-                else -> edit.putString(key, item.getString("v"))
-            }
+        restore(context.getSharedPreferences("lightdo", Context.MODE_PRIVATE), saved)
+        saved.optJSONObject("__prefs")?.let { extra ->
+            extraPrefs.forEach { name -> extra.optJSONObject(name)?.let { restore(context.getSharedPreferences(name, Context.MODE_PRIVATE), it) } }
         }
-        edit.commit()
+        Vault.lock()
         Store.reload()
         Theme.load(context)
+        ProfilePrefs.reload(context)
+        NavPrefs.reload(context)
         Widgets.refresh(context)
     }
 }

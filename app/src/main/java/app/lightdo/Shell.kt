@@ -1,6 +1,12 @@
 package app.lightdo
 
 import android.content.Context
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.foundation.Image
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -41,6 +47,8 @@ object NavPrefs {
     val items = mutableStateListOf<String>()
     private var loaded = false
 
+    fun reload(context: Context) { loaded = false; items.clear(); load(context) }
+
     fun load(context: Context) {
         if (loaded) return
         loaded = true
@@ -56,9 +64,22 @@ object NavPrefs {
 
 object ProfilePrefs {
     var name by mutableStateOf("")
+    var avatar by mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null)
     private var loaded = false
+    private fun file(context: Context) = java.io.File(java.io.File(context.filesDir, "profile"), "avatar.jpg")
+    fun reload(context: Context) { loaded = false; load(context) }
     fun load(context: Context) {
-        if (!loaded) { loaded = true; name = context.getSharedPreferences("profile", Context.MODE_PRIVATE).getString("name", "") ?: "" }
+        if (loaded) return
+        loaded = true
+        name = context.getSharedPreferences("profile", Context.MODE_PRIVATE).getString("name", "") ?: ""
+        avatar = file(context).takeIf { it.exists() }?.let { android.graphics.BitmapFactory.decodeFile(it.path)?.asImageBitmap() }
+    }
+    fun setAvatar(context: Context, uri: android.net.Uri) {
+        val source = context.contentResolver.openInputStream(uri)?.use { android.graphics.BitmapFactory.decodeStream(it) } ?: return
+        val scale = 512f / maxOf(source.width, source.height)
+        val bitmap = if (scale < 1f) android.graphics.Bitmap.createScaledBitmap(source, (source.width * scale).toInt(), (source.height * scale).toInt(), true) else source
+        file(context).also { it.parentFile?.mkdirs() }.outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, it) }
+        avatar = bitmap.asImageBitmap()
     }
     fun set(context: Context, value: String) {
         name = value
@@ -68,14 +89,19 @@ object ProfilePrefs {
 }
 
 @Composable
-private fun Avatar(size: Dp) = Box(Modifier.size(size).clip(CircleShape).border(1.5.dp, Blue, CircleShape), Alignment.Center) {
-    Text(ProfilePrefs.display.take(1).uppercase(), fontFamily = DotFont, fontSize = (size.value * 0.5f).sp)
+private fun Avatar(size: Dp, click: (() -> Unit)? = null) = Box(
+    Modifier.size(size).clip(CircleShape).border(1.5.dp, Blue, CircleShape).then(if (click != null) Modifier.clickable(onClick = click) else Modifier),
+    Alignment.Center,
+) {
+    val picture = ProfilePrefs.avatar
+    if (picture != null) Image(picture, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+    else Text(ProfilePrefs.display.take(1).uppercase(), fontFamily = DotFont, fontSize = (size.value * 0.5f).sp)
 }
 
 @Composable
 fun SideBar(open: (String) -> Unit) {
     ProfilePrefs.load(LocalContext.current)
-    ModalDrawerSheet(drawerContainerColor = Card, drawerContentColor = Ink) {
+    ModalDrawerSheet(Modifier.width((LocalConfiguration.current.screenWidthDp / 2).dp), drawerContainerColor = Card, drawerContentColor = Ink) {
         Column(Modifier.statusBarsPadding().padding(20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).border(1.dp, Line, RoundedCornerShape(18.dp))
                 .clickable { open("Profile") }.padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -127,9 +153,10 @@ fun NavSettings() {
 fun ProfileScreen(store: Store, restored: () -> Unit) {
     val context = LocalContext.current
     ProfilePrefs.load(context)
+    val pick = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri -> if (uri != null) ProfilePrefs.setAvatar(context, uri) }
     Title("Profile")
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-        Avatar(72.dp)
+        Avatar(72.dp) { pick.launch("image/*") }
         OutlinedTextField(ProfilePrefs.name, { ProfilePrefs.set(context, it) }, Modifier.weight(1f),
             label = { Text("Name") }, singleLine = true)
     }
@@ -138,11 +165,17 @@ fun ProfileScreen(store: Store, restored: () -> Unit) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("Tasks done: ${store.tasks.count { it.done }} / ${store.tasks.size}")
             Text("Notes: ${store.notes.size}")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val best = store.habits.maxOfOrNull { streak(it.done, it.weekdays, java.time.LocalDate.now()) } ?: 0
+                LedFlame(22.dp, best > 0)
+                Text("  Habit streak: $best days")
+            }
             Text("Focus sessions: ${store.pomoLog.split(",").count { it.isNotBlank() }}")
         }
     }
     Header("Backup")
     BackupSettings(restored)
+    AutoBackup.Settings()
     Header("Security")
     LockSettings()
 }
