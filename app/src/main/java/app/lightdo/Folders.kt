@@ -199,7 +199,7 @@ fun FolderDialog(store: Store, folder: NoteFolder?, inVault: Boolean, dismiss: (
     var lock by remember { mutableStateOf(inVault) }
     var asking by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
-    val target get() = (folder ?: NoteFolder(store.newId(), "")).copy(name = name.trim(), color = color, hidden = hidden)
+    fun target() = (folder ?: NoteFolder(store.newId(), "")).copy(name = name.trim(), color = color, hidden = hidden)
 
     fun finish(f: NoteFolder) {
         when {
@@ -212,7 +212,7 @@ fun FolderDialog(store: Store, folder: NoteFolder?, inVault: Boolean, dismiss: (
     }
     fun save() {
         if (name.isBlank()) return
-        val f = target
+        val f = target()
         if (lock && !Vault.isOpen) asking = true else finish(f)
     }
 
@@ -243,7 +243,7 @@ fun FolderDialog(store: Store, folder: NoteFolder?, inVault: Boolean, dismiss: (
             }
         },
     )
-    if (asking) CodeDialog({ asking = false }) { asking = false; finish(target) }
+    if (asking) CodeDialog({ asking = false }) { asking = false; finish(target()) }
 }
 
 /** Sets the secret code the first time, otherwise asks for it. */

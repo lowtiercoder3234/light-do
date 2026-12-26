@@ -40,11 +40,6 @@ class MainActivity : ComponentActivity() {
         read(intent)
     }
 
-    override fun onStop() {
-        super.onStop()
-        Vault.lock()
-    }
-
     override fun onStart() {
         super.onStart()
         Lock.onStart(this)
@@ -58,6 +53,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         Lock.onStop()
+        Vault.lock()
         super.onStop()
     }
 
